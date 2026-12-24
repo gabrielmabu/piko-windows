@@ -5,6 +5,7 @@ Uso: python tests/e2e/direto_windows.py
 
 import contextlib
 import ctypes
+import json
 import os
 import statistics
 import subprocess
@@ -228,6 +229,28 @@ def descrever(par):
     return " ".join(pedacos)
 
 
+def lugar(par):
+    inteiro = (16387, 2)  # VT_BYREF | VT_I4, de saída
+    tipos = (inteiro, inteiro, inteiro, inteiro, (12, 1))
+    return par[0].InvokeTypes(-5015, 0, pythoncom.DISPATCH_METHOD, (24, 0), tipos, 0, 0, 0, 0, par[1])  # accLocation
+
+
+def familia(par):
+    """O nome e o papel de quem está em volta, do mais perto ao mais longe."""
+    if par[1]:
+        par = (par[0], 0)
+        achados = [descrever(par)]
+    else:
+        achados = []
+    for _ in range(4):
+        pai = par[0].Invoke(-5000, 0, pythoncom.DISPATCH_PROPERTYGET, True)  # accParent
+        if pai is None:
+            break
+        par = (pai, 0)
+        achados.append(descrever(par))
+    return achados
+
+
 def agir(par):
     par[0].Invoke(-5018, 0, pythoncom.DISPATCH_METHOD, False, par[1])  # accDoDefaultAction
 
@@ -255,6 +278,42 @@ def tentar(rotulo, fazer, viu, segundos=2.5):
 # --- os cenários ---
 
 
+class Ligado:
+    """O agent-desktop que fica aberto, atendendo um pedido por linha."""
+
+    def __init__(self):
+        self.p = subprocess.Popen([mao.programa, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        programas.append(self.p)
+        self.n = 0
+        self.pedir(
+            "initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "p", "version": "1"}
+        )
+        self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+        self.p.stdin.flush()
+
+    def pedir(self, metodo, **dados):
+        self.n += 1
+        self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.n, "method": metodo, "params": dados}) + "\n")
+        self.p.stdin.flush()
+        while True:
+            volta = json.loads(self.p.stdout.readline())
+            if volta.get("id") == self.n:
+                return volta.get("result") or volta
+
+
+def ligado(j):
+    dele = medir("ligar o agent-desktop que fica aberto", Ligado, 1)
+    ferramentas = {f["name"]: f for f in dele.pedir("tools/list")["tools"]}
+    nome = next(n for n in ferramentas if n.endswith("snapshot"))
+    print("     ferramentas:", sorted(ferramentas)[:60])
+    print("     ", nome, json.dumps(ferramentas[nome]["inputSchema"])[:1500])
+    campos = ferramentas[nome]["inputSchema"]["properties"]
+    dados = {c: v for c, v in {"window_id": j["id"], "include_bounds": True, "compact": True}.items() if c in campos}
+    for _ in range(5):
+        volta = medir("ler com ele ligado", lambda: dele.pedir("tools/call", name=nome, arguments=dados), 1)
+    print("     ", json.dumps(volta, ensure_ascii=False)[:300])
+
+
 def salvar_como(*_):
     guardou = PASTA / "salvou.txt"
     cheia = PASTA / "cheia"
@@ -270,24 +329,21 @@ def salvar_como(*_):
     j = esperar_janela("Guardar teste")
     time.sleep(1.5)
     procurados = ("File name:", "Save", "Cancel", "Save as type:")
-    for fundo in (128, 10, 8, 7, 6, 5, 4, 3, 2):
+    for fundo in (128, 5):
         (lidos, inteira) = medir(f"até {fundo} de fundo", lambda f=fundo: nos(j, f), 3)
         tem = [p for p in procurados if any(nome_de(n) == p for n in lidos)]
         arquivos = [n["fundo"] for n in lidos if "vendas" in nome_de(n)]
         print(f"       {len(lidos)} nós, inteira {inteira}, tem {tem}, arquivos {len(arquivos)} em {set(arquivos)}")
     tudo, _ = nos(j)
-    for n in tudo:
-        if n["fundo"] <= 5:
-            codigo = (n.get("native_id") or {}).get("value")
-            print("      ", "  " * n["fundo"], n.get("role"), repr(nome_de(n))[:50], codigo, n.get("ref_id"))
     campo = next(n for n in tudo if nome_de(n) == "File name:" or n.get("name") == "File name:")
     h = filho(topo_de(j), *meio(campo))
     print("     no lugar do nome há um", classe(h))
 
     def escrever():
         volta, texto = ctypes.c_size_t(), ctypes.create_unicode_buffer("nome direto")
-        u.SendMessageTimeoutW(h, 0x000C, 0, ctypes.cast(texto, P), 2, 1000, ctypes.byref(volta))
-        return f"WM_SETTEXT devolveu {volta.value}"
+        u.SendMessageTimeoutW(h, 0x00B1, 0, P(-1), 2, 1000, ctypes.byref(volta))  # EM_SETSEL, tudo
+        foi = u.SendMessageTimeoutW(h, 0x00C2, 1, ctypes.cast(texto, P), 2, 1000, ctypes.byref(volta))  # EM_REPLACESEL
+        return f"EM_REPLACESEL foi {foi}"
 
     def escrito():
         texto = ctypes.create_unicode_buffer(300)
@@ -297,8 +353,8 @@ def salvar_como(*_):
 
     print("     tinha:", repr(escrito()))
     tentar("Salvar como, escrever o nome direto", escrever, lambda: escrito() == "nome direto")
-    foto = medir("foto direta", lambda: foto_direta(topo_de(j)))
-    foto.save(PASTA / "salvar.png")
+    ligado(j)
+    medir("a lista de janelas, para comparar", mao.janelas)
     botao = next(n for n in tudo if nome_de(n) == "Save" and n.get("role") == "button")
     h2 = filho(topo_de(j), *meio(botao))
     tentar(f"Salvar como, BM_CLICK em {classe(h2)}", lambda: u.PostMessageW(h2, 0x00F5, 0, 0) and None, guardou.exists)
@@ -326,6 +382,8 @@ class H(BaseHTTPRequestHandler):
 def site(por, lugar):
     j = esperar_janela("Piko Teste Web")
     topo = topo_de(j)
+    achar(j, "Salvar pedido")
+    time.sleep(1)  # a primeira leitura só acorda a acessibilidade do navegador
     enviar, cliente = achar(j, "Salvar pedido"), achar(j, "Cliente")
     por(j)
     dentro = []
@@ -345,7 +403,9 @@ def site(por, lugar):
     for nome, achar_ali in jeitos:
         for no in (enviar, cliente):
             try:
-                print(f"     {nome}:", descrever(medir(f"achar {nome_de(no)}, {nome}", lambda n=no, a=achar_ali: a(n))))
+                par = medir(f"achar {nome_de(no)}, {nome}", lambda n=no, a=achar_ali: a(n))
+                print(f"     {nome}:", descrever(par), "lugar", lugar(par), "na árvore", no.get("bounds"))
+                print("       em volta:", *familia(par), sep="\n         ")
             except Exception as erro:
                 print(f"     {nome}: ERRO {type(erro).__name__} {erro}")
         por(j)
@@ -359,6 +419,9 @@ def site(por, lugar):
 
         tentar(f"Site, entrar no campo, {nome}", lambda a=achar_ali: focar(a(cliente)), com_foco)
         por(j)
+    medir("ler a página", lambda: nos(j), 3)
+    if lugar == "TAPADA":
+        ligado(j)
     fotos = []
     for _ in range(6):
         fotos.append(foto_direta(topo))
