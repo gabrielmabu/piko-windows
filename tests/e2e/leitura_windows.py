@@ -32,7 +32,7 @@ PAGINAS = {  # o título, os campos e os botões de cada uma
     "/": (
         "Piko Teste Web",
         ["Cliente", "Digite uma mensagem", "Quantidade", "Frete", "Urgente", "Produto 1", "Qtd 1", "Preço 1"],
-        ["Produto", "Qtd", "Preço", "Salvar pedido", "Novo", "Enviar"],
+        ["Salvar pedido", "Novo", "Enviar"],
     ),
     "/listas": ("Execução de Scripts", ["Escolha um módulo do sistema", "Período", "Formato", "Filial"], []),
     "/relatorio": ("Piko Relatório", [], ["Exportar"]),
@@ -179,14 +179,26 @@ def pagina(caminho, titulo, campos, botoes):
     """A mesma página dá os mesmos campos e botões em qualquer navegador."""
     id_ = navegador(caminho, titulo)
     tela = comparar(f"página {caminho}", id_)
-    achados = [c.rotulo for c in tela.campos], [b.rotulo for b in tela.botoes]
+    # Bloco clicável é palpite: o Firefox conta as células de qualquer tabela, e o Chrome só as de uma com títulos.
+    achados = [c.rotulo for c in tela.campos], [b.rotulo for b in tela.botoes if b.papel != "clicavel"]
     conferir(f"os campos de {caminho}", achados[0] == campos, str(achados[0]))
     conferir(f"os botões de {caminho}", achados[1] == botoes, str(achados[1]))
     conferir(f"o endereço de {caminho}", tela.pagina and tela.site.endswith(caminho), f"{tela.site} {tela.endereco}")
-    if not tela.pagina:
-        for parte in achatar(mao.arvore(id_)["tree"]):
+    if caminho == "/listas":
+        lista_aberta(id_, next(c for c in tela.campos if c.rotulo == "Filial").caixa)
+
+
+def lista_aberta(id_, caixa):
+    """A do próprio navegador, que abre por cima da página."""
+    mao.trazer_para_frente(id_)
+    mao.clicar_no_ponto(caixa.x + 20, caixa.meio)
+    time.sleep(1.5)
+    arvore = mao.arvore(id_)
+    abertas = [o.rotulo for o in ler(arvore).abertas]
+    conferir("mostra as opções da lista aberta", abertas == ["Matriz", "Recife", "Natal"], str(abertas))
+    if not abertas:
+        for parte in achatar(arvore["tree"]):
             print("   ", " " * parte[0], parte[1:], flush=True)
-    return id_
 
 
 def pagina_grande():

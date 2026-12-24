@@ -420,6 +420,8 @@ if NO_WINDOWS:
     def acionar(janela: str, x: float, y: float, nome: str) -> bool:
         """Clica, na página, no que tem esse nome nesse ponto. Não usa o mouse, não traz a janela para a frente e vale
         para a que está atrás de outra. Falso se ali há outra coisa, e então nada foi clicado."""
+        if _classe(_numero(janela)) == "MozillaWindowClass":
+            return False  # o Firefox diz que clicou e, se a janela está tapada, não clica
         gatilho = Gatilho()
 
         def fazer() -> bool:
