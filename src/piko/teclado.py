@@ -40,8 +40,8 @@ class PessoaNoComando(Exception):
 @dataclass(frozen=True)
 class Gesto:
     """O que a pessoa fez: clique, direito, teclas, foco (entrou num campo), digitou (nunca o quê), campo (saiu dele com
-    outro texto) ou fora (clicou na barra de tarefas, na área de trabalho ou no menu Iniciar). E um que é do programa:
-    preenchido, quando ele mexe no campo em que ela está."""
+    outro texto), fora (clicou na barra de tarefas, na área de trabalho ou no menu Iniciar) ou fim (não olha mais). E um
+    que é do programa: preenchido, quando ele mexe no campo em que ela está."""
 
     tipo: str
     janela: str  # id da janela, como no agent-desktop
@@ -54,6 +54,8 @@ class Gesto:
     pid: int = 0  # de que programa é: menu aberto é uma janela solta, sem título
     texto: str = ""  # em foco e campo: o que estava escrito nele
     marcado: bool | None = None  # em clique numa caixa de marcar: como ela estava antes
+    # A hora da primeira e da última letra desde o gesto anterior, nunca quais. None: não dá para saber se houve.
+    letras: tuple[float, ...] | None = None
 
 
 DIRETO = "direto"
@@ -542,9 +544,15 @@ if NO_WINDOWS:
         else:
             _espiar(parar, ao_ver, False)
 
-    def _espiar(parar: threading.Event, ao_ver: Callable[[Gesto], None], pousar: bool) -> None:
+    def _espiar(parar: threading.Event, avisar: Callable[[Gesto], None], pousar: bool) -> None:
         abaixo: set[int] = set()
         letras: set[int] = set()
+        escritas: tuple[float, ...] = ()
+
+        def ao_ver(g: Gesto) -> None:
+            nonlocal escritas
+            avisar(replace(g, letras=escritas))
+            escritas = ()
 
         def olhar_teclas() -> tuple[set[int], bool]:
             """(as vigiadas que ela acabou de apertar; se alguma foi apertada ou solta)."""
@@ -560,7 +568,7 @@ if NO_WINDOWS:
         pouso, entrada = _Pouso(leitor), _parado_ha()[0]
         livre = tecla_em = escreveu = avisado = explicada = atalho = desceu = letra = 0.0
         esquerdo = 2 if _u.GetSystemMetrics(23) else 1  # botões trocados, para canhoto
-        lugar = mouse_em()
+        lugar, hora = mouse_em(), time.monotonic()
         olhar_teclas()
         frente = _u.GetForegroundWindow()
         with _pixels_reais():
@@ -570,7 +578,7 @@ if NO_WINDOWS:
                     continue
                 # A tecla foi para quem estava na frente antes dela: F10 pode abrir um “Confirma?” na mesma hora.
                 era, frente = frente, _u.GetForegroundWindow()
-                hora, ponto = time.monotonic(), wintypes.POINT()
+                passada, hora, ponto = hora, time.monotonic(), wintypes.POINT()
                 _u.GetCursorPos(ctypes.byref(ponto))
                 onde, ultima = (ponto.x, ponto.y), _parado_ha()[0]
                 novas, trocou = olhar_teclas()
@@ -618,7 +626,7 @@ if NO_WINDOWS:
                 # Letra solta não se consulta: sabe-se que foi uma porque houve tecla, e não foi nenhuma das vigiadas.
                 if mexeu and not trocou and hora - atalho > 0.15 and not (presas and hora - desceu > 0.2):
                     campo.escreveu(hora)
-                    letra = hora
+                    letra, escritas = hora, (*(escritas[:1] or (passada,)), hora)
                 if achadas or TAB in novas:
                     letra = 0.0
                 agora, novo, menu_aberto = _campo_com_foco()
@@ -658,6 +666,7 @@ if NO_WINDOWS:
                     avisado = hora
                     ao_ver(Gesto("digitou", f"w-{frente}", papel=campo.papel, hora=hora))
             campo.contar(time.monotonic())  # ela disse “pronto” ainda dentro do último campo
+            ao_ver(Gesto("fim", "", hora=time.monotonic()))
         leitor.fila.shutdown(wait=False)
 
     def _clicou() -> bool:

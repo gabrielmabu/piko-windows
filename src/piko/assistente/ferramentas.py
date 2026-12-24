@@ -56,6 +56,7 @@ from .mesa import (
     ENTRE_FOTOS,
     NADA_MUDOU,
     NAVEGADORES,
+    OCUPADO,
     TECLAS_COM_LICENCA,
     TECLAS_F,
     Coberto,
@@ -597,11 +598,11 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
                 return perfil
         return Perfil(nome="", janela=titulo or "?")
 
-    def _ler(self, id_: str, de_novo: bool = False) -> Tela:
-        """`de_novo` relê também a imagem, no programa que desenha os textos. Sem isso, vale a última leitura dela."""
+    def _ler(self, id_: str, de_novo: bool = False, espera: float = OCUPADO) -> Tela:
+        """`de_novo` relê também a imagem, no programa que desenha os textos. Sem isso, vale a última leitura dela.
+        `espera`: por quantos segundos aguardar o programa ocupado."""
         j = self._janela(id_)
-        if not self._quando_atender(id_):
-            raise Ocupado
+        self._quando_atender(id_, espera)
         self.donos[id_] = j.get("pid")
         foto = direto.foto(id_) if self.custo.get(id_, DEMORADA) >= DEMORADA else None
         comecou = time.monotonic()

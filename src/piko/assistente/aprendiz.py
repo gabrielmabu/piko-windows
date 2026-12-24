@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import queue
 import threading
 import time
@@ -19,7 +20,7 @@ from pathlib import Path
 
 from ..licoes import ITENS, NA_TABELA, PLANILHA, SEM_CAMPO, SENHA, Lugar, Passo
 from ..teclado import DIRETO, Gesto, dona, espiar
-from ..tela import SEM_NOME, Botao, Campo, Tela
+from ..tela import SEM_NOME, Botao, Campo, Tela, limpar_rotulo
 from ..texto import normalizar
 from . import lugares
 from .lugares import Onde
@@ -28,6 +29,7 @@ from .mudancas import Folha, o_que_mudou
 
 LOG = logging.getLogger("piko.aula")  # só nomes, nunca valores. Fica mudo, a não ser nos testes
 CLICAVEIS = {"button", "menuitem", "link", "tab", "treeitem"}
+COM_NOME = CLICAVEIS | {"textfield", "combobox", "checkbox", "radiobutton"}
 # Copiar e colar aparecem no resultado: o campo ficou com o texto. Aqui só atrapalhariam.
 SEM_INTERESSE = {"ctrl+c", "ctrl+v", "ctrl+x", "ctrl+a", "ctrl+z", "ctrl+y", "delete", "insert"}
 DA_TABELA = {"enter", "esc", "f2"}  # confirmam ou desistem do que se escreve numa célula
@@ -123,6 +125,9 @@ class Olheiro:
         self.comecou_em: dict[str, float] = {}
         self.lida_em: dict[str, float] = {}  # a hora do que está em `vistas`
         self.contada_em: dict[str, float] = {}  # a hora do que está em `base`
+        self.contou_em: dict[str, float] = {}  # idem, mas a do gesto
+        self.letras: deque[float] = deque(maxlen=60)  # quando ela escreveu, nunca o quê
+        self.ve_letras = False
         self.frente = ""
         self.escreveu = ""  # janela em que ela digitou desde o último passo
         self.escreveu_em = 0.0
@@ -239,7 +244,7 @@ class Olheiro:
         if foto is not None:
             self.fotos[id_] = foto
         if id_ not in self.base:
-            self.base[id_], self.contada_em[id_] = _valores(tela), acabou
+            self.base[id_], self.contada_em[id_], self.contou_em[id_] = _valores(tela), acabou, self.hora
         nomes = {normalizar(c.rotulo) for c in tela.campos if c.rotulo}
         if foco and tela.foco and normalizar(tela.foco[1]) in nomes:
             self._tocou(id_, tela.foco[1])
@@ -279,6 +284,10 @@ class Olheiro:
 
     def _anotar(self, g: Gesto) -> None:
         LOG.debug("%.2f %s em %s: %s %s%s", g.hora, g.tipo, g.janela, g.nome, g.papel, g.teclas)
+        self.ve_letras = g.letras is not None
+        self.letras += (*(g.letras or ()), *[g.hora] * (g.teclas == "ctrl+v"))
+        if g.tipo == "fim":
+            return
         if g.tipo == "fora":
             self.saiu_em = g.hora
             return
@@ -318,6 +327,8 @@ class Olheiro:
         do_menu = g.papel == "menuitem" and g.janela != self.frente
         if g.janela not in self.vistas and not do_menu:
             self._conhecer(g.janela)
+        elif g.tipo == "clique" and g.nome and not do_menu:
+            self._se_a_tela_trocou(g)
         if g.tipo == "teclas":
             self._teclas(g)
         elif do_menu or g.janela not in self.vistas:
@@ -341,9 +352,33 @@ class Olheiro:
             return
         self._usar((comecou, time.monotonic(), j, tela, None), foco=False)
 
+    def _se_a_tela_trocou(self, g: Gesto) -> None:
+        """Num computador lento, a página abre e ela já clica, e a última leitura ainda é da página de antes. Vale a
+        primeira que mostra, naquele ponto, o que o Windows disse na hora que havia ali."""
+
+        nome = normalizar(limpar_rotulo(_sem_atalho(g.nome)))
+
+        def esta_la(tela: Tela) -> bool:
+            alvo = controle_em(tela, g.x, g.y)
+            return bool(alvo) and normalizar(alvo.rotulo) == nome
+
+        if g.papel not in COM_NOME or esta_la(self.vistas[g.janela]):
+            return
+        limite = time.monotonic() + PRAZO
+        while True:
+            depois = [x for x in list(self.leituras) if x[2] and x[1] > g.hora]
+            if certa := next((x for x in depois if x[2]["id"] == g.janela and esta_la(x[3])), None):
+                self._usar(certa, foco=False)
+                return
+            if self.acabou.is_set() or time.monotonic() > limite or any(x[0] >= g.hora for x in depois):
+                return
+            with self.chegou:
+                self.chegou.wait(0.3)
+
     def _clique_solto(self, g: Gesto) -> None:
         """Menu e lista aberta são janelas soltas, que somem com o clique. O passo é da janela de onde saíram."""
         na_lista, self.lista = self.lista, None
+        self.letras.append(g.hora)  # a sugestão, o Colar e o dia no calendário escrevem no campo por ela
         if not self.frente or na_lista or g.papel == "listitem":
             return  # o que foi escolhido na lista aparece no campo
         if self.programa(self.janelas[self.frente]) in NAVEGADORES:
@@ -631,6 +666,9 @@ class Olheiro:
             if exige and normalizar(chave) not in tocados or so_passou:
                 sozinhos.append(c.rotulo)
                 continue
+            if chave not in escritos and self._veio_sozinho(id_, c):
+                sozinhos += [c.rotulo] * (chave in base)
+                continue
             j = self.janelas[id_]
             lugar = None if c.rotulo or not c.caixa else Lugar.de(c.caixa.x + 8, c.caixa.meio, j["bounds"])
             if tela.pagina and c.tipo == "lista":
@@ -640,6 +678,7 @@ class Olheiro:
         if anotou or certos:
             self._calculou(id_, [n for n in sozinhos if n not in certos])
         self.base[id_], self.contada_em[id_] = self._como_esta(id_) | escritos, self.lida_em[id_]
+        self.contou_em[id_] = self.hora
         if self.escreveu != id_:
             return
         self.escreveu = ""
@@ -649,6 +688,19 @@ class Olheiro:
                 self.contar(self.passos)
         elif not anotou and not tela.abertas:  # numa lista aberta, escrever só filtra
             self._escreveu_sem_nome(id_, SENHA if tela.foco_secreto else SEM_CAMPO)
+
+    def _veio_sozinho(self, id_: str, c: Campo) -> bool:
+        """A página que demora a abrir já traz campo preenchido, como a data de hoje, e muito site busca o endereço
+        depois que ela escolhe o cliente. O que já estava ali antes da primeira letra dela não foi ela que escreveu."""
+        chave = _chave(c)
+        novo = chave not in self.base[id_]
+        if not self.ve_letras or not novo and (c.tipo != "texto" or normalizar(chave) in self.tocados.get(id_, set())):
+            return False
+        # Num campo que já existia, o que ela escreveu antes do último gesto pode ter demorado a aparecer.
+        letra = min((x for x in self.letras if x >= self.contou_em[id_] - (0 if novo else 2)), default=math.inf)
+        ate, dela = min(letra, self.lida_em[id_]), [x for x in list(self.leituras) if x[2] and x[2]["id"] == id_]
+        antes = next((x for x in reversed(dela) if self.contada_em[id_] < x[1] <= ate), None)
+        return bool(antes) and _valores(antes[3]).get(chave) == c.valor.strip()
 
     def _escreveu_sem_nome(self, id_: str, o_que: str) -> None:
         """Um passo só, por mais que ela escreva ali."""
@@ -689,7 +741,8 @@ class Olheiro:
         if agora:
             contados = self.base.get(agora, {})
             self.base[agora] = self._como_esta(agora) | {k: contados.get(k, "") for k in dela}
-            self.contada_em[agora], self.tocados[agora] = self.lida_em[agora], set()
+            self.contada_em[agora], self.contou_em[agora] = self.lida_em[agora], self.hora
+            self.tocados[agora] = set()
             self.digitados[agora] = set()
         if clicado and agora == id_:  # caixa de marcar e lista mudam com o próprio clique: isso é da pessoa
             self._tocou(id_, clicado)

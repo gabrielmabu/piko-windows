@@ -15,6 +15,7 @@ from piko.assistente.agente import Agente  # noqa: E402
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
 from piko.licoes import Licoes, Lugar  # noqa: E402
 from piko.teclado import DIRETO, Gesto  # noqa: E402
+from piko.tela import ler  # noqa: E402
 
 BOTOES = {"Novo": 10, "Localizar": 90, "Baixar": 170, "Salvar": 250}
 
@@ -231,6 +232,15 @@ def test_aprende_os_passos_e_so_o_que_a_pessoa_fez(sala):
     titulo, linhas, _ = cartoes[-1]
     assert "Guardo assim?" in titulo and ("3.", "Vendedor: sempre “Ana”") in linhas
     assert len(erp.salvos) == 1
+
+
+def test_programa_ocupado_durante_a_aula_nao_abre_aviso(sala, monkeypatch):
+    """O balão do aviso ficou por cima do botão Pronto, e a pessoa não conseguia acabar a aula."""
+    erp, f, _, ensinar, _ = sala
+    avisos, vezes = [], iter(range(10**6))
+    f.avisar = avisos.append
+    monkeypatch.setattr("piko.assistente.mesa.esperar_atender", lambda *_: next(vezes) % 3 > 0)
+    assert len(ensinar("dar baixa no boleto 4512", baixa).passos) == 4 and next(vezes) > 6 and not avisos
 
 
 def test_repete_com_outro_valor_e_pede_o_cartao(sala):
@@ -605,8 +615,8 @@ def test_quem_digita_rapido_nao_perde_o_campo(sala, monkeypatch, demora, espera)
     monkeypatch.setattr(aprendiz, "PAUSA", 5)  # ele só relê quando avisam
     erp.antigo, original = True, f._ler
 
-    def devagar(id_):
-        tela = original(id_)
+    def devagar(id_, **resto):
+        tela = original(id_, **resto)
         time.sleep(demora)
         return tela
 
@@ -893,30 +903,129 @@ def test_o_que_a_pessoa_falou_nao_fica_de_fora_calado(sala):
     assert ("Você falou, e ficou de fora", "Com juros") in cartoes[-1][1]
 
 
+def janela(titulo):
+    lugar = {"x": 0, "y": 0, "width": 800, "height": 600}
+    return {"id": "w-2", "title": titulo, "bounds": lugar, "is_focused": True}
+
+
+def acompanhar(leituras, gestos):
+    """Os passos de uma aula em que se sabe a hora de cada leitura (começou, acabou, tela) e de cada gesto."""
+    ultima = leituras[-1][2]
+    o = aprendiz.Olheiro(SimpleNamespace(janelas=lambda: [janela(ultima.titulo)]), lambda _: ultima, lambda j: True)
+    o.leituras.extend((comecou, acabou, janela(tela.titulo), tela, None) for comecou, acabou, tela in leituras)
+    o.acabou.set()
+    for gesto in gestos:
+        o.hora = gesto.hora
+        o._anotar(gesto)
+    return o.passos
+
+
 def test_tela_nova_num_computador_lento():
     """Aconteceu no Windows de verdade: cada leitura levava mais de um segundo, e a pessoa clicou no campo, digitou o
     código e apertou Enter antes de a primeira leitura da tela nova chegar até ele."""
-    from piko.assistente.aprendiz import Olheiro
-    from piko.tela import ler
 
     def tela(codigo="", cliente=""):
         campos = campo("Código", 100, 100, "@s:1", codigo), campo("Cliente", 100, 140, "@s:2", cliente)
         return ler(arvore(*campos, titulo="Pedido"))
 
-    j = {"id": "w-2", "title": "Pedido", "bounds": {"x": 0, "y": 0, "width": 800, "height": 600}, "is_focused": True}
-    cheia = tela("10", "Bar do Porto")
-    o = Olheiro(SimpleNamespace(janelas=lambda: [j]), lambda id_: cheia, lambda j: True)
-    o.leituras.extend([(9.9, 10.5, j, tela(), None), (11.4, 12.4, j, cheia, None)])
-    o.acabou.set()
-    for gesto in (
-        Gesto("clique", "w-2", 150, 112, "Código", "textfield", hora=10.0),
-        Gesto("digitou", "w-2", hora=10.8),
-        Gesto("teclas", "w-2", teclas="enter", hora=11.0),
-    ):
-        o.hora = gesto.hora
-        o._anotar(gesto)
-    assert [(p.acao, p.alvo, p.valor) for p in o.passos] == [("escrever", "Código", "10"), ("teclas", "enter", "")]
-    assert o.passos[0].calcula == ("Cliente",)
+    passos = acompanhar(
+        [(9.9, 10.5, tela()), (11.4, 12.4, tela("10", "Bar do Porto"))],
+        [
+            Gesto("clique", "w-2", 150, 112, "Código", "textfield", hora=10.0),
+            Gesto("digitou", "w-2", hora=10.8),
+            Gesto("teclas", "w-2", teclas="enter", hora=11.0),
+        ],
+    )
+    assert [(p.acao, p.alvo, p.valor) for p in passos] == [("escrever", "Código", "10"), ("teclas", "enter", "")]
+    assert passos[0].calcula == ("Cliente",)
+
+
+def test_pagina_nova_num_computador_lento():
+    """Aconteceu no Windows de verdade: com o Chrome acabando de abrir, uma leitura levou dois segundos. A pessoa já
+    tinha clicado no campo do sistema, e o passo saiu como um clique sem nome na guia vazia."""
+
+    def login(usuario):
+        partes = campo("Usuário", 100, 100, "@s:1", usuario), no("button", "Entrar", 100, 200, ref_id="@s:2")
+        return ler(arvore(*partes, titulo="Login"))
+
+    passos = acompanhar(
+        [
+            (5.0, 9.9, ler(arvore(titulo="Nova guia"))),
+            (10.0, 12.2, login("")),
+            (12.6, 13.0, login("gabriel")),
+            (14.2, 14.4, login("gabriel")),
+        ],
+        [
+            Gesto("clique", "w-2", 150, 112, "Usuário:", "textfield", hora=12.0),
+            Gesto("digitou", "w-2", hora=12.5),
+            Gesto("clique", "w-2", 150, 212, "Entrar", "button", hora=14.0),
+        ],
+    )
+    assert [(p.acao, p.alvo, p.valor, p.janela) for p in passos] == [
+        ("escrever", "Usuário", "gabriel", "Login"),
+        ("clicar", "Entrar", "", "Login"),
+    ]
+
+
+def do_site(titulo, *itens):
+    pagina = no("document", titulo, 0, 60, 800, 540, children=list(itens), native_id={"value": "RootWebArea"})
+    return ler(arvore(pagina, titulo=titulo))
+
+
+def relatorio(cliente="", data="24/12/2026", endereco=""):
+    return do_site(
+        "Relatório",
+        campo("Cliente", 100, 100, "@s:1", cliente),
+        campo("Data", 100, 140, "@s:2", data),
+        campo("Endereço", 100, 180, "@s:3", endereco),
+        no("checkbox", "Com juros", 100, 220, ref_id="@s:4"),
+        no("button", "Buscar", 100, 300, ref_id="@s:5"),
+        no("button", "Exportar", 300, 300, ref_id="@s:6"),
+    )
+
+
+MENU = do_site("Início", no("button", "Relatórios", 100, 100, ref_id="@s:9"))
+ABRE = Gesto("clique", "w-2", 150, 112, "Relatórios", "button", hora=2.0, letras=())
+EXPORTA = Gesto("clique", "w-2", 350, 312, "Exportar", "button", hora=7.0, letras=())
+
+
+@pytest.mark.parametrize(
+    "letras, dela",
+    [
+        ((), []),
+        ((4.6, 5.5), [("escrever", "Cliente", "Ana")]),  # o cursor já estava no campo quando a página abriu
+        # Escreveu antes de a primeira leitura da página acabar: na dúvida, fica na lista, e quem confere é ela.
+        ((3.9, 5.5), [("escrever", "Cliente", "Ana"), ("escrever", "Data", "24/12/2026")]),
+    ],
+)
+def test_o_que_a_pagina_ja_trouxe_preenchido_nao_e_passo(letras, dela):
+    """A página demorou a abrir, e a data de hoje, que o site põe sozinho, virava um passo da pessoa."""
+    depois = relatorio("Ana") if dela else relatorio()
+    leituras = [(1.0, 1.1, MENU), (2.5, 2.6, MENU), (3.8, 4.1, relatorio()), (6.0, 6.1, depois), (7.5, 7.6, depois)]
+    if len(dela) > 1:  # e ela já aparece escrita na primeira
+        leituras[2] = (3.8, 4.1, depois)
+    passos = acompanhar(leituras, [ABRE, replace(EXPORTA, letras=letras)])
+    achados = [(p.acao, p.alvo, p.valor) for p in passos if p.alvo != "Com juros"]
+    assert achados == [("clicar", "Relatórios", ""), *dela, ("clicar", "Exportar", "")]
+    assert ("Com juros" in {p.alvo for p in passos}) == (len(dela) > 1)
+
+
+@pytest.mark.parametrize("letras, e_dela", [((), False), ((0.3, 1.6), True)])
+def test_o_que_o_site_busca_depois_do_clique_nao_e_passo(letras, e_dela):
+    """Depois de escolher o cliente, o site busca o endereço. Mas o que ela acabou de escrever também pode demorar a
+    aparecer, e isso é dela."""
+    cheia = relatorio("Ana", endereco="Rua do Porto")
+    vazia = relatorio("Ana")
+    passos = acompanhar(
+        [(1.0, 1.1, vazia), (2.5, 2.6, vazia), (3.2, 3.3, cheia), (7.5, 7.6, cheia)],
+        [Gesto("clique", "w-2", 150, 312, "Buscar", "button", hora=2.0, letras=letras), EXPORTA],
+    )
+    do_endereco = [("escrever", "Endereço", "Rua do Porto")] * e_dela
+    assert [(p.acao, p.alvo, p.valor) for p in passos] == [
+        ("clicar", "Buscar", ""),
+        *do_endereco,
+        ("clicar", "Exportar", ""),
+    ]
 
 
 class PessoaLigeira(Pessoa):
@@ -1028,7 +1137,6 @@ def test_caixa_de_marcar_conta_no_clique(marcado, cliques, ficou):
     """O clique que fecha a janela veio logo depois: não houve leitura com a caixa marcada. E o programa, ocupado, pode
     não ter respondido como ela estava."""
     from piko.assistente.aprendiz import Olheiro
-    from piko.tela import ler
 
     def tela():
         caixa = campo("Com juros", 100, 100, "@s:1", papel="checkbox")
@@ -1149,7 +1257,6 @@ def test_numero_que_o_programa_gera_no_enter_nao_vira_passo_nem_conta_da_filial(
     """“Filial, Enter, Enter” e o sistema põe o número. Se a lição esperasse o número logo depois da filial, parava ali:
     ele só vem com o segundo Enter."""
     from piko.assistente.aprendiz import Olheiro
-    from piko.tela import ler
 
     def tela(**valores):
         campos = [campo(n, 100, 100 + 40 * i, f"@s:{n}", valores.get(n, "")) for i, n in enumerate(lugar)]

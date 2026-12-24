@@ -269,7 +269,7 @@ class Ensino:
 
         olheiro = Olheiro(
             self.mao,
-            self._ler,
+            lambda id_: self._ler(id_, espera=0),  # ele lê sem parar: a que não deu agora dá na próxima
             lambda j: not self._nossa(j) and self._pode_olhar(j),
             self._programa,
             lambda j: figura.da_janela(self.mao, j),

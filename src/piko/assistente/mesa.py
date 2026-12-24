@@ -450,18 +450,19 @@ class Mesa:
         motivo, lida = self._travada(id_)
         return {"aviso": motivo, **lida}
 
-    def _quando_atender(self, id_: str) -> bool:
+    def _quando_atender(self, id_: str, espera: float = OCUPADO) -> None:
         """Enquanto calcula ou gera um relatório, o programa não responde a ninguém. Quem espera por ele é o Piko: a IA
-        gastaria uma volta a cada pergunta. Falso se ele ainda não voltou."""
+        gastaria uma volta a cada pergunta."""
         if esperar_atender(id_):
-            return True
-        self.avisar("O programa está ocupado. Espero ele voltar")
-        limite = time.monotonic() + OCUPADO
+            return
+        limite = time.monotonic() + espera
+        if espera:
+            self.avisar("O programa está ocupado. Espero ele voltar")
         while time.monotonic() < limite and not self.parou():
             time.sleep(0.25)
             if esperar_atender(id_):
-                return True
-        return False
+                return
+        raise Ocupado
 
     def _nada_por_cima(self, id_: str) -> None:
         """Travada por outra, a janela não responde, e o clique pode cair dentro da que a tapa."""
@@ -544,8 +545,7 @@ class Mesa:
         j = self._janela(self._real(janela))
         if j.get("minimized"):
             raise NaoDeu("a janela está minimizada")
-        if not self._quando_atender(j["id"]):
-            raise Ocupado
+        self._quando_atender(j["id"])
         return fotografar(self.mao, j)
 
     def _olhar(self, janela: str, foto: Foto | None = None) -> dict:

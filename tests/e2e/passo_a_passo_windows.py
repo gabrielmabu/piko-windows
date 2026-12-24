@@ -61,7 +61,8 @@ VENDAS = f"""<h2>Base de vendas</h2><script src=/listas.js></script><div id=list
 <div id=scripts role=dialog hidden style="position:fixed;left:80px;top:120px;background:#fff;border:2px solid #234">
 <table cellpadding=10></table></div>
 <form action=/exportar><input type=hidden name=modulo id=modulo><input type=hidden name=script id=script>
-<label>De <input name=de></label><label>Até <input name=ate></label><button>Exportar para Excel</button></form>
+<label>De <input name=de></label><label>Até <input name=ate></label><button>Exportar para Excel</button>
+<p><label>Emissão <input name=emissao value="{HOJE}"></label><label><input type=checkbox> Com juros</label></p></form>
 <script>const em = (id) => document.getElementById(id);
 comTextoSolto(em("lista"), "{LISTA}", ["Cadastro", "Financeiro", "Estoque", "{MODULO}"], (o) => em("modulo").value = o);
 // Sem o módulo escolhido, o botão não faz nada, e não avisa.
@@ -108,6 +109,7 @@ class H(BaseHTTPRequestHandler):
                 content_type="text/plain",
             )  # fmt: skip
         if partes.path == "/vendas":
+            time.sleep(1.5)  # demora, e já traz a emissão preenchida: isso não é passo de ninguém
             return self.responder(ESTILO + DENTRO.format(titulo="Base de vendas", corpo=VENDAS))
         if partes.path == "/listas.js":
             return self.responder((AQUI / "listas.js").read_text(encoding="utf-8"), content_type="text/javascript")
