@@ -74,8 +74,8 @@ if sys.argv[1:2] == ["--janela"]:
     sys.exit()
 
 from piko import direto  # noqa: E402
+from piko.executor import ler_janela  # noqa: E402
 from piko.mao import Mao  # noqa: E402
-from piko.tela import ler_janela  # noqa: E402
 from piko.visao import quanto_mudou  # noqa: E402
 
 mao, programas, problemas, recebidos = Mao(), [], [], []

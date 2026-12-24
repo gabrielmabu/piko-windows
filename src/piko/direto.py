@@ -132,8 +132,8 @@ if NO_WINDOWS:
     # --- as janelas abertas ---
 
     def marca_das_janelas() -> tuple | None:
-        """Muda quando uma janela abre, fecha, anda, troca de título ou passa para a frente. As do próprio Piko não
-        contam: o mascote anda o tempo todo."""
+        """(a que está na frente, cada uma com número, processo, título e lugar). Muda quando uma abre, fecha, anda,
+        troca de título ou passa para a frente. As do próprio Piko não contam: o mascote anda o tempo todo."""
         achadas, titulo, nosso = [], ctypes.create_unicode_buffer(300), os.getpid()
         pid, some, r = _D(), _D(), wintypes.RECT()
 

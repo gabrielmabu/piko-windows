@@ -461,17 +461,36 @@ def test_o_que_parou_no_meio_nao_se_repete(mesa_nova):
 # --- o agent-desktop só é chamado quando precisa ---
 
 
+def marca_de(*titulos):
+    return 1, tuple((n, 7, t, (0, 0, 800, 600, 0, 0, 0)) for n, t in enumerate(titulos, 1))
+
+
 def test_lista_de_janelas_so_e_pedida_quando_algo_mudou(monkeypatch):
-    mao, pedidas, marca = Mao("nada"), [], ["a"]
+    mao, pedidas, marca = Mao("nada"), [], [marca_de("Sistema")]
     mao.chamar = lambda *a, **k: pedidas.append(a) or [{"id": "w-1", "title": f"Janela {len(pedidas)}"}]
     monkeypatch.setattr("piko.mao.marca_das_janelas", lambda: marca[0])
     assert [mao.janelas()[0]["title"] for _ in range(3)] == ["Janela 1"] * 3 and len(pedidas) == 1
     mao.janelas()[0]["title"] = "estragada"
     assert mao.janelas()[0]["title"] == "Janela 1"
-    marca[0] = "b"
+    marca[0] = marca_de("Sistema - Pedido")
     assert mao.janelas()[0]["title"] == "Janela 2"
     marca[0] = None  # fora do Windows
     assert [mao.janelas()[0]["title"] for _ in range(2)] == ["Janela 3", "Janela 4"]
+
+
+def test_janela_que_faltou_na_lista_e_procurada_de_novo(monkeypatch, tempo_de_mentira):
+    """A janela ocupada gravando ficou fora da lista, e voltou sem que mais nada mudasse. O Piko não a via mais."""
+    mao, pedidas, abertas = Mao("nada"), [], [{"id": "w-1"}]
+    mao.chamar = lambda *a, **k: pedidas.append(a) or list(abertas)
+    monkeypatch.setattr("piko.mao.marca_das_janelas", lambda: marca_de("Sistema", "Pedido"))
+    assert [len(mao.janelas()) for _ in range(3)] == [1, 1, 1] and len(pedidas) == 3
+    abertas.append({"id": "w-2"})
+    assert [len(mao.janelas()) for _ in range(3)] == [2, 2, 2] and len(pedidas) == 4
+
+    monkeypatch.setattr("piko.mao.marca_das_janelas", lambda: marca_de("Sistema", "Pedido", "Program Manager"))
+    assert [len(mao.janelas()) for _ in range(3)] == [2, 2, 2] and len(pedidas) == 7
+    time.sleep(21)  # a que nunca aparece na lista é do próprio Windows, e não se espera por ela
+    assert [len(mao.janelas()) for _ in range(3)] == [2, 2, 2] and len(pedidas) == 8
 
 
 def test_tecla_direta_ou_pelo_agent_desktop(monkeypatch):

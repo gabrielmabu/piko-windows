@@ -20,6 +20,7 @@ from .direto import marca_das_janelas
 from .teclado import na_frente, tecla_na
 
 VERSAO_MINIMA = (1, 4, 0)
+SEMPRE_FALTA = 20  # segundos
 
 # Nenhuma chave de IA passa para o programa que mexe na tela.
 _SEGREDOS = ("ANTHROPIC", "OPENAI", "PIKO_CHAVE", "OPENROUTER", "GEMINI", "GOOGLE_API")
@@ -86,6 +87,7 @@ class Mao:
         self.programa = programa or achar_programa()
         self.prazo = prazo
         self.abertas: tuple[tuple | None, list[dict]] = (None, [])  # (a marca de quando foi lida, a lista das janelas)
+        self.faltam: dict[int, float] = {}  # janela que o Windows mostra e a lista não traz -> desde quando
 
     def chamar(self, *argumentos: str, entrada: str | None = None, prazo: float | None = None):
         """Roda um comando e devolve o campo `data` da resposta."""
@@ -134,8 +136,16 @@ class Mao:
         marca, (era, lista) = marca_das_janelas(), self.abertas
         if marca is None or marca != era:
             lista = self.chamar("list-windows") or []
-            self.abertas = marca, lista
+            self.abertas = (marca if marca and self._completa(marca, lista) else None), lista
         return [dict(j) for j in lista]
+
+    def _completa(self, marca: tuple, lista: list[dict]) -> bool:
+        """Falta na lista a janela que estava ocupada, ou acabando de abrir, e ela volta sem que mais nada mude. A que
+        falta há muito tempo é do próprio Windows, como a área de trabalho."""
+        tem, agora = {j["id"] for j in lista}, time.monotonic()
+        faltam = [h for h, _, titulo, lugar in marca[1] if titulo and not lugar[-1] and f"w-{h}" not in tem]
+        self.faltam = {h: self.faltam.get(h, agora) for h in faltam}
+        return all(agora - desde > SEMPRE_FALTA for desde in self.faltam.values())
 
     def arvore(self, janela_id: str, prazo_ms: int = 15000) -> dict:
         return self.chamar(
