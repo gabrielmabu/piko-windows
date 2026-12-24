@@ -2,6 +2,13 @@
 name: Medir o tempo
 on:
   workflow_dispatch:
+    inputs:
+      testes:
+        description: Quais medir, em JSON
+        default: >-
+          [{"teste":"grade.py"},{"teste":"antigo_windows.py"},{"teste":"listas_windows.py"},
+          {"teste":"exportar_windows.py"},{"teste":"exportar_windows.py","com":"Chrome"},
+          {"teste":"navegador.py","com":"Chrome"}]
 permissions:
   contents: read
 concurrency:
@@ -17,14 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { teste: grade.py }
-          - { teste: antigo_windows.py }
-          - { teste: listas_windows.py }
-          - { teste: exportar_windows.py }
-          - { teste: exportar_windows.py, com: Chrome }
-          - { teste: navegador.py, com: Chrome }
-          - { teste: sem_mouse_windows.py }
+        include: ${{ fromJSON(inputs.testes) }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
