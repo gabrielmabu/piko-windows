@@ -3,6 +3,9 @@
 O agent-desktop (Vercel Labs, Apache-2.0) lê a tela pela acessibilidade do
 Windows (UI Automation), não por imagem. Cada comando devolve um JSON. Este
 módulo só chama o programa, entende a resposta e transforma falha em exceção.
+
+A leitura da janela é feita antes por aqui mesmo (ver `leitura`), que é muito
+mais rápida. Ele lê quando ela não dá conta, ou quando é ele que vai agir.
 """
 
 from __future__ import annotations
@@ -14,13 +17,16 @@ import shutil
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
+from . import leitura
 from .direto import marca_das_janelas
 from .teclado import na_frente, tecla_na
 
 VERSAO_MINIMA = (1, 4, 0)
 SEMPRE_FALTA = 20  # segundos
+LEMBRADAS = 30  # leituras de que ainda vale um endereço. Ninguém guarda uma tela por tanto tempo
 
 # Nenhuma chave de IA passa para o programa que mexe na tela.
 _SEGREDOS = ("ANTHROPIC", "OPENAI", "PIKO_CHAVE", "OPENROUTER", "GEMINI", "GOOGLE_API")
@@ -82,12 +88,31 @@ def achar_programa() -> str:
     )
 
 
+def _partes(no: dict):
+    """(endereço, quem é) de cada parte em que dá para mexer, na ordem da tela. O lugar vem por último."""
+    if ref := no.get("ref_id"):
+        lugar, codigo = no.get("bounds") or {}, (no.get("native_id") or {}).get("value")
+        yield ref, (no.get("role"), no.get("name") or "", codigo or "", tuple(lugar.values()))
+    for filho in no.get("children") or []:
+        yield from _partes(filho)
+
+
+@dataclass
+class _Lida:
+    """Uma leitura nossa, e a mesma janela lida pelo agent-desktop, se ele precisou."""
+
+    janela: str
+    partes: dict[str, tuple]
+    dele: list[tuple[str, tuple]] | None = None
+
+
 class Mao:
     def __init__(self, programa: str | None = None, prazo: float = 40):
         self.programa = programa or achar_programa()
         self.prazo = prazo
         self.abertas: tuple[tuple | None, list[dict]] = (None, [])  # (a marca de quando foi lida, a lista das janelas)
         self.faltam: dict[int, float] = {}  # janela que o Windows mostra e a lista não traz -> desde quando
+        self.lidas: dict[str, _Lida] = {}  # começo do endereço das partes -> a leitura de onde elas vieram
 
     def chamar(self, *argumentos: str, entrada: str | None = None, prazo: float | None = None):
         """Roda um comando e devolve o campo `data` da resposta."""
@@ -148,6 +173,37 @@ class Mao:
         return all(agora - desde > SEMPRE_FALTA for desde in self.faltam.values())
 
     def arvore(self, janela_id: str, prazo_ms: int = 15000) -> dict:
+        if dados := leitura.ler(janela_id):
+            partes = dict(_partes(dados["tree"]))
+            if partes:
+                self.lidas[next(iter(partes)).partition(":")[0]] = _Lida(janela_id, partes)
+            while len(self.lidas) > LEMBRADAS:
+                del self.lidas[next(iter(self.lidas))]
+            return dados
+        return self._arvore_dele(janela_id, prazo_ms)
+
+    def _para_ele(self, ref: str) -> str:
+        """O agent-desktop só mexe no que ele mesmo leu. Acha, na leitura dele, a parte que está neste endereço nosso: a
+        do mesmo papel, com o mesmo nome e no mesmo lugar. Sem ter certeza, não mexe em nada."""
+        if not ref.startswith(leitura.NOSSA):
+            return ref
+        lida = self.lidas.get(ref.partition(":")[0])
+        if lida:
+            quem = lida.partes[ref]
+            if lida.dele is None:
+                lida.dele = list(_partes(self._arvore_dele(lida.janela)["tree"]))
+            iguais = [r for r, q in lida.dele if q == quem]
+            aqui = [r for r, q in lida.partes.items() if q == quem]
+            if iguais and len(iguais) == len(aqui):
+                return iguais[aqui.index(ref)]
+            # Ela pode ter andado um pouco depois da leitura. Com nome, e sendo a única assim nas duas, é ela.
+            iguais = [r for r, q in lida.dele if q[:3] == quem[:3]]
+            aqui = [r for r, q in lida.partes.items() if q[:3] == quem[:3]]
+            if len(iguais) == len(aqui) == 1 and (quem[1] or quem[2]):
+                return iguais[0]
+        raise ErroMao("STALE_REF", "A tela mudou depois da leitura, e não mexi em nada", pode_repetir=True)
+
+    def _arvore_dele(self, janela_id: str, prazo_ms: int = 15000) -> dict:
         return self.chamar(
             "snapshot", "--window-id", janela_id, "--include-bounds", "--compact",
             "--max-depth", "128", "--timeout-ms", str(prazo_ms),
@@ -178,7 +234,7 @@ class Mao:
         O valor vai pela entrada padrão, para não aparecer na lista de
         processos da máquina.
         """
-        return self.chamar("set-value", ref, "--stdin", entrada=valor)
+        return self.chamar("set-value", self._para_ele(ref), "--stdin", entrada=valor)
 
     def digitar(self, ref: str, valor: str, janela_id: str, sair: str = "tab") -> None:
         """Entra no campo, apaga, digita tecla por tecla e sai com Tab ou Enter.
@@ -187,6 +243,7 @@ class Mao:
         quando a pessoa sai do campo. Usa o teclado de verdade: não dá para
         usar o computador ao mesmo tempo.
         """
+        ref = self._para_ele(ref)
         self.trazer_para_frente(janela_id)
         self.chamar("--headed", "focus", ref)
         self.teclas("home", janela_id, trazer=False)
@@ -198,16 +255,16 @@ class Mao:
         self.teclas(sair, janela_id, trazer=False)
 
     def focar(self, ref: str) -> dict:
-        return self.chamar("--headed", "focus", ref)
+        return self.chamar("--headed", "focus", self._para_ele(ref))
 
     def escolher(self, ref: str, opcao: str, com_teclado: bool = False) -> dict:
-        return self.chamar(*(["--headed"] if com_teclado else []), "select", "--", ref, opcao)
+        return self.chamar(*(["--headed"] if com_teclado else []), "select", "--", self._para_ele(ref), opcao)
 
     def marcar(self, ref: str, ligado: bool) -> dict:
-        return self.chamar("check" if ligado else "uncheck", ref)
+        return self.chamar("check" if ligado else "uncheck", self._para_ele(ref))
 
     def clicar(self, ref: str) -> dict:
-        return self.chamar("click", ref)
+        return self.chamar("click", self._para_ele(ref))
 
     def teclas(self, combinacao: str, janela_id: str, trazer: bool = True) -> dict:
         """Aperta um atalho naquela janela. Se outra tomar a frente, o agent-desktop recusa."""
@@ -237,7 +294,7 @@ class Mao:
         return self.chamar("--headed", "mouse-wheel", f"--x={round(x)}", f"--y={round(y)}", f"--dy={linhas}")
 
     def rolar_area(self, ref: str, direcao: str, quanto: int) -> dict:
-        return self.chamar("scroll", ref, "--direction", direcao, "--amount", str(quanto))
+        return self.chamar("scroll", self._para_ele(ref), "--direction", direcao, "--amount", str(quanto))
 
     def copiar_texto(self, texto: str) -> dict:
         return self.chamar("--headed", "clipboard-set", "--stdin", entrada=texto)

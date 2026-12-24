@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
-from piko import mao  # noqa: E402
+from piko import direto, leitura, mao  # noqa: E402
 from piko.assistente import ferramentas  # noqa: E402
 
 DE_APOIO = {"_ler", "_ler_tela", "_ler_a_nova", "_ler_quando_montar", "_janela", "_fotografar", "_conferir_vista"}
@@ -57,6 +57,21 @@ def chamar_medido(self, *argumentos, **resto):
         anotar(f"comando  {comando} ({quem_pediu(sys._getframe(1))})", time.perf_counter() - comeco)
 
 
+def medir(modulo, nome: str) -> None:
+    """O que é feito aqui dentro mesmo, sem comando nem espera."""
+    fazer = getattr(modulo, nome)
+
+    def medido(*dados, **resto):
+        comeco = time.perf_counter()
+        try:
+            return fazer(*dados, **resto)
+        finally:
+            onde = f"{modulo.__name__.rpartition('.')[2]}.{nome}"
+            anotar(f"direto   {onde} ({quem_pediu(sys._getframe(1))})", time.perf_counter() - comeco)
+
+    setattr(modulo, nome, medido)
+
+
 def usar_medido(self, nome, dados):
     global ferramenta, fio
     ferramenta, fio, comeco = nome, threading.get_ident(), time.perf_counter()
@@ -81,6 +96,12 @@ def contar() -> None:
     sys.stdout.flush()
 
 
+for modulo, nomes in (
+    (leitura, ("ler",)),
+    (direto, ("foto", "marca_das_janelas", "acionar", "apertar", "escrever", "escrito", "focar", "nomes_no_ponto")),
+):
+    for nome in nomes:
+        medir(modulo, nome)
 time.sleep = dormir_medido
 mao.Mao.chamar = chamar_medido
 ferramentas.Ferramentas.usar = usar_medido
