@@ -45,7 +45,7 @@ jobs:
         with: { python-version: "3.13" }
       - run: pip install -e ".[assistente]" pytest
       - run: npm install -g agent-desktop@1.4.1
-      - name: Planilha, Bloco de Notas, grade, mascote, Chrome e Edge
+      - name: Planilha, Bloco de Notas, grade, mascote, Chrome, Edge e Firefox
         shell: pwsh
         run: |
           # Sem a tela de boas-vindas do Edge, que tapa a página.
@@ -68,6 +68,7 @@ jobs:
           Testar 'lote-teclado' @('tests/e2e/lote.py', 'teclado')
           Testar 'geral' @('tests/e2e/geral_windows.py')
           Testar 'direto' @('tests/e2e/direto_windows.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')
+          Testar 'leitura' @('tests/e2e/leitura_windows.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe')
           Testar 'arquivos' @('tests/e2e/arquivos_windows.py')
           Testar 'grade' @('tests/e2e/grade.py')
           Testar 'mascote' @('tests/e2e/mascote_windows.py')
@@ -78,7 +79,9 @@ jobs:
           Testar 'grade-antiga' @('tests/e2e/lento.py', 'tests/e2e/grade_antiga_windows.py')
           Testar 'chrome' @('tests/e2e/navegador.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe')
           Testar 'edge' @('tests/e2e/navegador.py', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')
+          Testar 'firefox' @('tests/e2e/navegador.py', 'C:\Program Files\Mozilla Firefox\firefox.exe')
           Testar 'listas' @('tests/e2e/listas_windows.py')
+          Testar 'listas-firefox' @('tests/e2e/listas_windows.py', 'C:\Program Files\Mozilla Firefox\firefox.exe')
           Testar 'exportar' @('tests/e2e/exportar_windows.py')
           Testar 'exportar-chrome' @('tests/e2e/exportar_windows.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe')
           Testar 'exportar-edge' @('tests/e2e/exportar_windows.py', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')

@@ -17,7 +17,7 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
-from navegadores import comando  # noqa: E402
+from navegadores import comando, fechar  # noqa: E402
 
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
 from piko.mao import Mao  # noqa: E402
@@ -109,5 +109,5 @@ conferir(
 conferir("e a lista fechou", not ler().abertas)
 
 print("PROBLEMAS:", problemas or "nenhum", flush=True)
-navegador.kill()
+fechar(navegador)
 sys.exit(bool(problemas))

@@ -6,6 +6,7 @@ Uso: python tests/e2e/leitura_windows.py CAMINHO_DO_NAVEGADOR
 
 import csv
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -52,7 +53,8 @@ def achatar(no, fundo=0):
     codigo, lugar = (no.get("native_id") or {}).get("value"), no.get("bounds") or {}
     lugar = tuple(lugar.get(lado) for lado in LADOS)
     estados = sorted(ESTADOS & set(no.get("states") or []))
-    yield (fundo, *(no.get(d) or "" for d in DITOS), estados, codigo or "", bool(no.get("ref_id")), lugar)
+    ditos = (re.sub(r"\d+:\d\d", "0:00", str(no.get(d) or "")) for d in DITOS)  # numa das páginas, um relógio anda
+    yield (fundo, *ditos, estados, codigo or "", bool(no.get("ref_id")), lugar)
     for filho in no.get("children") or []:
         yield from achatar(filho, fundo + 1)
 
@@ -163,10 +165,13 @@ def navegador(caminho, titulo):
     id_ = esperar_janela(titulo)
     print(f"\n== página {caminho}", flush=True)
     comeco = time.monotonic()
-    while time.monotonic() - comeco < 15:  # ele ainda dorme, e a primeira leitura é que o acorda
-        primeira, levou = medido(lambda: ler(mao.arvore(id_)))
-        if primeira.pagina and (primeira.campos or primeira.botoes or primeira.textos):
-            break
+    while time.monotonic() - comeco < 30:  # ele ainda dorme, e a primeira leitura é que o acorda
+        try:
+            primeira, levou = medido(lambda: ler(mao.arvore(id_)))
+            if primeira.pagina and (primeira.campos or primeira.botoes or primeira.textos):
+                break
+        except ErroMao as erro:
+            print("  ", erro, flush=True)
         time.sleep(0.2)
     print(f"  a primeira que trouxe algo levou {levou:.0f} ms, {time.monotonic() - comeco:.1f} s depois", flush=True)
     time.sleep(3)

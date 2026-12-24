@@ -205,7 +205,8 @@ def _e_pagina(no: dict) -> bool:
     return no.get("role") == "webarea" or no.get("role") == "document" and _codigo(no) == "RootWebArea"
 
 
-ABAS_DO_FIREFOX, BARRA_DO_FIREFOX = "tabbrowser-tabpanels", "urlbar-input"
+# No Firefox, o que fica fora da página: as abas, a barra de endereço e a lista do site, quando está aberta.
+ABAS_DO_FIREFOX, BARRA_DO_FIREFOX, LISTA_DO_FIREFOX = "tabbrowser-tabpanels", "urlbar-input", "ContentSelectDropdown"
 # Nome da barra de endereço no Chrome e no Edge, em português e inglês.
 BARRA = ("barra de endereco", "address and search bar", "address bar", "digite um endereco", "enter address")
 MEMORIA = re.compile(r" [-–] (Memory usage|Uso (da|de) mem[óo]ria) [-–] .*$")
@@ -216,7 +217,7 @@ class _Moldura:
     """O que o navegador põe em volta da página."""
 
     sites: list[dict] = field(default_factory=list)
-    paginas: list[dict] = field(default_factory=list)  # os sites, e os avisos do navegador
+    paginas: list[dict] = field(default_factory=list)  # os sites, e o que o navegador abre por cima deles
     abas: list[Botao] = field(default_factory=list)
     endereco: str = ""
     foco: tuple[str, str] | None = None
@@ -238,6 +239,9 @@ def _separar_pagina(arvore: dict) -> _Moldura:
             return
         if papel == "tab" and nome and no.get("ref_id"):
             m.abas.append(Botao(MEMORIA.sub("", limpar_rotulo(nome)), no["ref_id"], False, _caixa(no), "tab"))
+            return
+        if _codigo(no) == LISTA_DO_FIREFOX:
+            m.paginas += no.get("children") or [] if "expanded" in estados else []
             return
         if papel in ("textfield", "combobox"):
             if _codigo(no) == BARRA_DO_FIREFOX or any(b in normalizar(nome) for b in BARRA):
@@ -405,7 +409,9 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
                     abertas.extend(_opcoes(no))
                 escrita = next((d for d in _descendentes(no) if d.get("role") == "textfield" and d.get("ref_id")), None)
                 if escrita and not nome:  # quem tem nome e valor é a caixa de escrever, que está dentro da lista
-                    ref, nome, valor = escrita["ref_id"], escrita.get("name") or "", escrita.get("value") or valor
+                    ref, nome = escrita["ref_id"], escrita.get("name") or ""
+                    # Vazia, o Firefox dá como valor o que está escrito em cinza nela.
+                    valor = escrita.get("value") or ("" if normalizar(valor) == normalizar(nome) else valor)
             if tipo == "lista":
                 opcoes = tuple(
                     dict.fromkeys(

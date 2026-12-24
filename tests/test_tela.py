@@ -169,6 +169,23 @@ def test_no_firefox_vale_a_pagina_da_aba_de_agora(minimizada):
     assert (tela.site, tela.endereco) == (pedidos["value"], "sistema.exemplo.com/pedidos")
 
 
+def test_no_firefox_a_lista_do_site_abre_fora_da_pagina():
+    """E a caixa vazia de uma lista conta como valor o convite que está escrito nela."""
+    caixa = campo("Período", 20, 150, "@2")
+    lista = no("combobox", "", 9, 140, value="Período", ref_id="@3", children=[caixa])
+    filial = campo("Filial", 9, 90, "@1", papel="combobox", states=["expanded"])
+    dados = do_firefox(no("document", "Pedidos", 0, 70, 800, 500, children=[filial, lista]))
+    opcoes = [no("option", nome, 9, 114 + 25 * i, ref_id=f"@o{i}") for i, nome in enumerate(("", "Matriz", "Recife"))]
+    solta = no("combobox", states=["expanded"], ref_id="@4", children=[no("listbox", children=opcoes)])
+    solta["native_id"] = {"value": "ContentSelectDropdown"}
+    dados["tree"]["children"].insert(0, solta)
+    tela = ler(dados)
+    assert [(c.rotulo, c.valor) for c in tela.campos] == [("Filial", ""), ("Período", "")]
+    assert [(o.rotulo, o.ref) for o in tela.abertas] == [("Matriz", "@o1"), ("Recife", "@o2")]
+    solta["states"] = ["collapsed"]
+    assert not ler(dados).abertas
+
+
 def test_documento_de_outro_programa_nao_e_pagina():
     """O texto do Bloco de Notas também é um “documento”, e pode ter um endereço escrito."""
     texto_solto = no("document", "Editor", 0, 70, 800, 500, value="https://sistema.exemplo.com", ref_id="@1")

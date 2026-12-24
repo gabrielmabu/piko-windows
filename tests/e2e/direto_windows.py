@@ -250,11 +250,14 @@ def da_pagina(navegador):
     campos = {c.rotulo: c.caixa for c in lida.campos if c.caixa}
     print("  botões:", list(onde), "campos:", list(campos), flush=True)
 
-    esperados = []
+    esperados, pelo_mouse = [], Path(navegador).stem == "firefox"  # nele, este clique não é de confiança
     for nome, dito in (("Salvar pedido", "salvou"), ("Abrir relatório", "link"), ("Baixar planilha", "desenhado")):
-        esperados.append(f"{dito} true")  # true: para o site, foi a pessoa. Sem isso, ele não abre nem baixa nada
         clicou = medir(f"clicar em {nome}", lambda n=nome: direto.acionar(j, *onde[n], n), 1)
-        conferir(f"clicou em {nome}, uma vez", clicou and esperar(lambda: recebidos == esperados, 5), recebidos)
+        if pelo_mouse:
+            conferir(f"deixa {nome} para o mouse", not clicou)
+        else:
+            esperados.append(f"{dito} true")  # true: para o site, foi a pessoa. Sem isso, ele não abre nem baixa nada
+            conferir(f"clicou em {nome}, uma vez", clicou and esperar(lambda: recebidos == esperados, 5), recebidos)
         ditos = medir(f"saber que ali é {nome}", lambda n=nome: direto.nomes_no_ponto(j, *onde[n]))
         conferir(f"sabe que ali é {nome}", nome in ditos, ditos)
     conferir("não clica se o nome é outro", not direto.acionar(j, *onde["Salvar pedido"], "Excluir"))

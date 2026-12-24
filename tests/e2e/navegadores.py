@@ -1,6 +1,7 @@
 """Um navegador só para o teste: perfil novo, sem as boas-vindas e sem as conversas de fundo com a internet."""
 
 import json
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -48,3 +49,11 @@ def comando(programa: str, endereco: str, lugar: tuple[int, int, int, int] | Non
     x, y, largura, altura = lugar or (0, 0, 0, 0)
     opcoes += [f"--window-size={largura},{altura}", f"--window-position={x},{y}"] if lugar else ["--start-maximized"]
     return [programa, *opcoes, endereco]
+
+
+def fechar(navegador: subprocess.Popen) -> None:
+    """Com os processos que ele abriu. O Firefox começa por um que só abre o de verdade."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(navegador.pid)], check=False, capture_output=True)
+    else:
+        navegador.kill()

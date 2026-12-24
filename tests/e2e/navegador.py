@@ -15,7 +15,7 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
-from navegadores import comando  # noqa: E402
+from navegadores import comando, fechar  # noqa: E402
 
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
 from piko.mao import Mao  # noqa: E402
@@ -215,7 +215,7 @@ try:
     colado = next((p["celulas"][:3] for p in recebidos if p["tipo"] == "colado"), None)
     print("  COLADO:", colado)
 finally:
-    navegador.kill()
+    fechar(navegador)
     servidor.shutdown()
 print("PROBLEMAS:", problemas or "nenhum")
 sys.exit(bool(problemas))
