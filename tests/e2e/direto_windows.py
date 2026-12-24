@@ -304,11 +304,20 @@ def na_pagina(navegador):
     conferir("não deixa nada para trás", sobra <= 5, sobra)
 
 
+def ocupar():
+    """Um computador em que quase não sobra vez para o navegador."""
+    laco = "import time\nwhile 1:\n t = time.perf_counter() + 0.09\n while time.perf_counter() < t: pass\n time.sleep(0.01)"
+    acima = subprocess.ABOVE_NORMAL_PRIORITY_CLASS
+    return [subprocess.Popen([sys.executable, "-c", laco], creationflags=acima) for _ in range(os.cpu_count())]
+
+
 def seguidos(j, campos):
     """Dois campos, um logo depois do outro: o fim do que foi digitado no primeiro não pode cair no segundo."""
     pid = next(k["pid"] for k in mao.janelas() if k["id"] == j)
     estao, errados, demoras = dict.fromkeys(("Cliente", "Cidade"), ""), [], []
-    for n in range(10):
+    ctypes.WinDLL("kernel32").SetPriorityClass(ctypes.c_void_p(-1), subprocess.HIGH_PRIORITY_CLASS)
+    ocupantes = ocupar() if os.environ.get("OCUPADO") else []
+    for n in range(int(os.environ.get("VEZES", 10))):
         certos = {"Cliente": f"{n} Distribuidora de Água São João Ltda", "Cidade": f"{n} Santana do Livramento"}
         for nome, dito in certos.items():
             c = campos[nome]
@@ -321,6 +330,8 @@ def seguidos(j, campos):
             demoras.append((time.perf_counter() - comeco) * 1000)
         estao = {c.rotulo: c.valor for c in ler_janela(mao, j).campos if c.rotulo in certos}
         errados += [estao] if estao != certos else []
+    for p in ocupantes:
+        p.kill()
     demoras.sort()
     print(f"  as letras chegarem: {demoras[len(demoras) // 2]:.0f} ms, e até {demoras[-1]:.0f}", flush=True)
     conferir("cada nome ficou inteiro no campo dele", not errados, errados)
