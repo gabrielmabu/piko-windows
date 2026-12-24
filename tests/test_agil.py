@@ -130,8 +130,9 @@ class Windows:
         self.marcados.append((time.monotonic() + segundos, fazer))
 
     def andar(self):
-        prontos = [f for hora, f in self.marcados if hora <= time.monotonic()]
-        self.marcados = [(hora, f) for hora, f in self.marcados if hora > time.monotonic()]
+        agora = time.monotonic()  # uma vez só: o que vencesse entre duas olhadas no relógio se perderia
+        prontos = [f for hora, f in self.marcados if hora <= agora]
+        self.marcados = [(hora, f) for hora, f in self.marcados if hora > agora]
         for fazer in prontos:
             fazer()
 

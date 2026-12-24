@@ -9,7 +9,11 @@ import faulthandler
 import json
 import logging
 import os
+import re
+import shutil
+import sqlite3
 import sys
+import tempfile
 import threading
 import time
 from ctypes import wintypes
@@ -174,6 +178,26 @@ def soltas():
     return achadas
 
 
+def avisos_do_windows():
+    """O que ele mostrou no canto da tela. Um desses fica por cima de tudo, até do Piko, e não está em `soltas`."""
+    guardados = Path(os.environ["LOCALAPPDATA"], "Microsoft/Windows/Notifications")
+    try:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as aqui:
+            for arquivo in guardados.glob("wpndatabase.db*"):
+                shutil.copy(arquivo, aqui)
+            banco = sqlite3.connect(Path(aqui, "wpndatabase.db"))
+            linhas = banco.execute(
+                "SELECT h.PrimaryId, n.Type, n.Payload FROM Notification n JOIN NotificationHandler h "
+                "ON h.RecordId = n.HandlerId ORDER BY n.ArrivalTime DESC LIMIT 6"
+            ).fetchall()
+            banco.close()
+        return [
+            (de, tipo, re.sub(r"<[^>]+>|\s+", " ", bytes(dito).decode(errors="replace"))) for de, tipo, dito in linhas
+        ]
+    except (OSError, sqlite3.Error, TypeError) as erro:
+        return [erro]
+
+
 def janela(trecho, prazo=30):
     j = esperar(lambda: next((j for j in mao.janelas() if trecho in j.get("title", "")), None), prazo)
     if not j:
@@ -222,9 +246,14 @@ def no_painel(botao):
     b = getattr(a.painel, botao) if isinstance(botao, str) else botao
     p = b.mapToGlobal(QPoint(b.width() // 2, b.height() // 2)) * app.primaryScreen().devicePixelRatio()
     dono = ctypes.windll.user32.WindowFromPoint(wintypes.POINT(round(p.x()), round(p.y())))
-    if int(a.painel.winId()) != ctypes.windll.user32.GetAncestor(dono, 2):
-        print(f"  o painel está tapado em {p.x()}, {p.y()}:", dono, a.painel.geometry(), flush=True)
+    raiz = ctypes.windll.user32.GetAncestor(dono, 2)
+    if int(a.painel.winId()) != raiz:
+        import win32gui
+
+        por_cima = win32gui.GetClassName(raiz), win32gui.GetWindowText(raiz), win32gui.GetWindowRect(raiz)
+        print(f"  o painel está tapado em {p.x()}, {p.y()}, por", raiz, *por_cima, a.painel.geometry(), flush=True)
         print("  à vista:", *soltas(), sep="\n    ", flush=True)
+        print("  avisos do Windows:", *avisos_do_windows(), sep="\n    ", flush=True)
     mao.clicar_no_ponto(p.x(), p.y())
 
 

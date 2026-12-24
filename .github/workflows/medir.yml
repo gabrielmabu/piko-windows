@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       testes:
-        description: Quais medir, em JSON
+        description: Quais medir, em JSON. "antes" diz os que rodam primeiro, no mesmo computador
         default: >-
           [{"teste":"grade.py"},{"teste":"antigo_windows.py"},{"teste":"listas_windows.py"},
           {"teste":"exportar_windows.py"},{"teste":"exportar_windows.py","com":"Chrome"},
@@ -41,5 +41,6 @@ jobs:
           $env:PIKO_PASTA = "$env:RUNNER_TEMP\medir"; mkdir $env:PIKO_PASTA | Out-Null
           $env:SAIDA = "$env:PIKO_PASTA\saida.jsonl"
           [string[]]$com = if ('${{ matrix.com }}') { $env:${{ matrix.com || 'Chrome' }} } else { @() }
+          foreach ($outro in -split '${{ matrix.antes }}') { python tests/e2e/$outro @com | Out-Host }
           python tests/e2e/tempos.py tests/e2e/${{ matrix.teste }} @com | Out-Host
           exit $LASTEXITCODE
