@@ -7,6 +7,12 @@ O Piko para celular tem as novidades dele em [outro repositório](https://github
 - **Exportar, dar o nome e salvar num pedido só,** pelo aplicativo do Claude. Cada passo era uma ida e volta até o Claude,
   de alguns segundos. Agora ele manda a sequência inteira, e o Piko espera a janela abrir e o arquivo baixar. As
   conferências e os cartões são os mesmos, e ele para no primeiro passo que não sair certo.
+- **O que você ensinou vale também no aplicativo do Claude.** Diga o nome da tarefa, no pedido ou numa rotina agendada, e
+  ele faz todos os passos de uma vez, sem voltar ao Claude a cada um. Antes de começar, um cartão pergunta. Com "sempre",
+  não pergunta mais enquanto os passos forem os mesmos. Salvar e enviar continuam com o cartão deles.
+- **Lê a tela de 2 a 10 vezes mais depressa,** e preenche, marca e escolhe sem ler tudo de novo a cada campo. Preencher um
+  formulário de site caiu de quase 7 segundos para menos de 1, e escolher em quatro listas, de 5 para menos de 3.
+- **Lê páginas compridas,** com milhares de linhas ou links. Antes, desistia delas.
 - **Clica sem usar o mouse nem trazer a janela para a frente,** em sites no Chrome e no Edge e nos botões comuns do
   Windows. Você pode continuar em outra janela. Onde isso não vale, vai o mouse, como antes.
 - **"Salvar como" ficou rápido e não se confunde.** O nome vai direto para o campo certo, sem ler a janela de novo a cada

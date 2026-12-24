@@ -144,6 +144,38 @@ def test_menu_de_site_feito_de_blocos_ganha_nome():
     assert not fora.botoes  # num programa instalado, grupo é moldura
 
 
+def do_firefox(*abas, minimizada=False, titulo="Pedidos — Mozilla Firefox"):
+    """A janela dele: cada aba tem a sua página, e só a de agora está à vista."""
+    barra = campo("Pesquise ou digite", 60, 40, "@b", "sistema.exemplo.com/pedidos", papel="combobox")
+    barra["native_id"] = {"value": "urlbar-input"}
+    paineis = no("group", children=[no("group", children=[pagina]) for pagina in abas])
+    paineis["native_id"] = {"value": "tabbrowser-tabpanels"}
+    janela = no("window", titulo, children=[no("button", "Recarregar", 20, 40, ref_id="@r"), barra, paineis])
+    janela["states"] = ["offscreen"] if minimizada else []
+    return {**arvore(titulo=titulo), "tree": janela}
+
+
+@pytest.mark.parametrize("minimizada", [False, True])
+def test_no_firefox_vale_a_pagina_da_aba_de_agora(minimizada):
+    """Ele conta junto as páginas das outras abas, e nenhuma diz que é a principal, como no Chrome."""
+    fora = {"states": ["offscreen"]}
+    outra = no("document", "Nova aba", 0, 70, 900, 600, children=[campo("Busca", 9, 90, "@9", **fora)], **fora)
+    outra["value"] = "https://outra.exemplo.com/"
+    estados = fora if minimizada else {}
+    pedidos = no("document", "Pedidos", 0, 70, 800, 500, children=[campo("Cliente", 9, 90, "@1")], **estados)
+    pedidos["value"] = "https://sistema.exemplo.com/pedidos"
+    tela = ler(do_firefox(outra, pedidos, minimizada=minimizada))
+    assert tela.pagina and [c.rotulo for c in tela.campos] == ["Cliente"] and not tela.botoes
+    assert (tela.site, tela.endereco) == (pedidos["value"], "sistema.exemplo.com/pedidos")
+
+
+def test_documento_de_outro_programa_nao_e_pagina():
+    """O texto do Bloco de Notas também é um “documento”, e pode ter um endereço escrito."""
+    texto_solto = no("document", "Editor", 0, 70, 800, 500, value="https://sistema.exemplo.com", ref_id="@1")
+    tela = ler(arvore(no("button", "Gravar", 0, 40, ref_id="@9"), texto_solto))
+    assert not tela.pagina and not tela.site and [b.rotulo for b in tela.botoes] == ["Gravar"]
+
+
 def test_janela_minimizada():
     assert ler(arvore(campo("A", 10, 10, "@s:e1", states=["offscreen"]))).escondida
 

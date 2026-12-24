@@ -29,8 +29,12 @@ ESTADOS |= {"selected", "readonly"}  # os que o Piko usa
 LADOS = ("x", "y", "width", "height")
 DA_JANELA = ("id", "title", "app_name", "pid", "bounds", "is_focused", "minimized")
 PAGINAS = {  # o título, os campos e os botões de cada uma
-    "/": ("Piko Teste Web", ["Cliente"], ["Salvar pedido"]),
-    "/listas": ("Execução de Scripts", ["Período"], []),
+    "/": (
+        "Piko Teste Web",
+        ["Cliente", "Digite uma mensagem", "Quantidade", "Frete", "Urgente", "Produto 1", "Qtd 1", "Preço 1"],
+        ["Produto", "Qtd", "Preço", "Salvar pedido", "Novo", "Enviar"],
+    ),
+    "/listas": ("Execução de Scripts", ["Escolha um módulo do sistema", "Período", "Formato", "Filial"], []),
     "/relatorio": ("Piko Relatório", [], ["Exportar"]),
 }
 mao, programas, problemas, pedidos = Mao(), [], [], []
@@ -141,9 +145,10 @@ class H(BaseHTTPRequestHandler):
         elif self.path == "/listas.js":
             corpo = (AQUI / "listas.js").read_bytes()
         else:
+            quantas = self.path.rpartition("/")[2]
             linhas = "".join(
                 f"<tr><td>{i}<td>Cliente número {i}<td><a href='#{i}'>Pedido {i}</a><td>{i},00<td><button>Ver</button>"
-                for i in range(int(self.path.rpartition("/")[2] or 0))
+                for i in range(int(quantas) if quantas.isdigit() else 0)
             )
             corpo = f"<!doctype html><meta charset=utf-8><title>Piko Grande</title><table>{linhas}</table>".encode()
         self.send_response(200)
@@ -156,9 +161,17 @@ def navegador(caminho, titulo):
     endereco = f"http://127.0.0.1:{servidor.server_port}{caminho}"
     programas.append(subprocess.Popen(comando(sys.argv[1], endereco, (20, 20, 1200, 760))))
     id_ = esperar_janela(titulo)
-    primeira, levou = medido(lambda: ler(mao.arvore(id_)))  # ele ainda dorme: quem lê é o agent-desktop, e o acorda
-    print(f"\na primeira leitura de {caminho} levou {levou:.0f} ms e trouxe {len(primeira.botoes)} botões", flush=True)
+    print(f"\n== página {caminho}", flush=True)
+    comeco = time.monotonic()
+    while time.monotonic() - comeco < 15:  # ele ainda dorme, e a primeira leitura é que o acorda
+        primeira, levou = medido(lambda: ler(mao.arvore(id_)))
+        if primeira.pagina and (primeira.campos or primeira.botoes or primeira.textos):
+            break
+        time.sleep(0.2)
+    print(f"  a primeira que trouxe algo levou {levou:.0f} ms, {time.monotonic() - comeco:.1f} s depois", flush=True)
     time.sleep(3)
+    nomes = [[x.rotulo for x in (*tela.campos, *tela.botoes)] for tela in (primeira, ler(mao.arvore(id_)))]
+    conferir("a primeira leitura já veio inteira", nomes[0] == nomes[1], str(nomes))
     return id_
 
 

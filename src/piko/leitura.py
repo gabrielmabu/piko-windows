@@ -12,12 +12,13 @@ from __future__ import annotations
 import itertools
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 from .teclado import NO_WINDOWS
 
 NOSSA = "@p"  # começo do endereço de cada parte lida aqui. O agent-desktop não o conhece: ver `Mao._para_ele`
 JANELAS_A_MAO = 3  # de que se guardam as partes da última leitura. Quem age, age logo depois de ler
+ACORDA = 5  # segundos, no máximo, para o Firefox contar a página inteira na primeira vez
 ACORDADO = 32  # partes. Com menos que isso, o navegador ainda não montou a página, e o agent-desktop sabe acordá-lo
 
 # O que se pergunta de cada parte, pelo número que o Windows dá a cada coisa.
@@ -146,6 +147,22 @@ def quem_e(no: dict) -> tuple:
     lugar, codigo = no.get("bounds") or {}, (no.get("native_id") or {}).get("value")
     lugar = tuple(lugar.get(lado) for lado in ("x", "y", "width", "height"))  # cada leitura conta numa ordem
     return no.get("role"), no.get("name") or "", codigo or "", lugar
+
+
+def de_mexer(no: dict) -> Iterator[tuple[str, tuple]]:
+    """(endereço, quem é) de cada parte em que dá para mexer, na ordem da tela."""
+    if ref := no.get("ref_id"):
+        yield ref, quem_e(no)
+    for filho in no.get("children") or []:
+        yield from de_mexer(filho)
+
+
+def _com_pagina(no: dict) -> bool:
+    """Já veio alguma coisa de dentro da página que está à vista?"""
+    dentro = no.get("children") or []
+    if no.get("role") == "document":
+        return bool(dentro) and "offscreen" not in no["states"]
+    return any(map(_com_pagina, dentro))
 
 
 if NO_WINDOWS:
@@ -341,6 +358,22 @@ if NO_WINDOWS:
             _a_mao.clear()
             _sobras.clear()
 
+    _acordados: set[int] = set()  # as janelas do Firefox que já contam tudo
+
+    def _quando_acordar(h: int, janela: str, arvore: dict) -> dict:
+        """O Firefox só começa a contar o que há na página quando alguém pergunta, e conta aos poucos: os campos vêm
+        antes do nome deles. Lê até duas leituras seguidas saírem iguais."""
+        limite = time.monotonic() + ACORDA
+        while time.monotonic() < limite:
+            antes = [quem for _, quem in de_mexer(arvore)]
+            time.sleep(0.25)
+            _sobras.extend(_a_mao.pop(janela, {}).values())
+            arvore, _, _a_mao[janela] = _a_parte(lambda: _inteira(h), 12)
+            if [quem for _, quem in de_mexer(arvore)] == antes:
+                break
+        _acordados.add(h)
+        return arvore
+
     def ler(janela: str) -> dict | None:
         """None se não deu: aí quem lê é o agent-desktop."""
         h, titulo = int(janela.removeprefix("w-")), ctypes.create_unicode_buffer(1000)
@@ -351,6 +384,8 @@ if NO_WINDOWS:
             if _perguntar(h, 0, prazo=1000) < 0:  # ocupado, ou já fechou
                 return None
             arvore, quantas, _a_mao[janela] = _a_parte(lambda: _inteira(h), 12)
+            if h not in _acordados and _classe(h) == "MozillaWindowClass" and _com_pagina(arvore):
+                arvore = _quando_acordar(h, janela, arvore)
         except Exception as erro:
             _nao_deu("li", erro)
             return None

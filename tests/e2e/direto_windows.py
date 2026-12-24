@@ -86,6 +86,7 @@ u = ctypes.WinDLL("user32")
 u.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
 u.SetThreadDpiAwarenessContext(-4)
 u.GetForegroundWindow.restype = ctypes.c_void_p
+u.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
 
 
 def conferir(o_que, certo, detalhe=""):
@@ -118,9 +119,15 @@ def medir(nome, fazer, vezes=5):
 
 
 def tapar():
-    mao.janela("restore", tampa)
+    u.ShowWindow(int(tampa.removeprefix("w-")), 9)  # SW_RESTORE
     mao.trazer_para_frente(tampa)
     time.sleep(0.3)
+
+
+def destapar():
+    """O navegador deixa para depois o que ninguém vê, e o Firefox nem começa a abrir a página."""
+    u.ShowWindow(int(tampa.removeprefix("w-")), 6)  # SW_MINIMIZE
+    time.sleep(0.5)
 
 
 def controles(id_):
@@ -231,6 +238,7 @@ class H(BaseHTTPRequestHandler):
 
 def da_pagina(navegador):
     recebidos.clear()
+    destapar()
     endereco = f"http://127.0.0.1:{servidor.server_port}/"
     programas.append(subprocess.Popen(comando(navegador, endereco, (80, 80, 900, 600))))
     j = janela("Piko Direto")
@@ -252,11 +260,12 @@ def da_pagina(navegador):
     conferir("não clica se o nome é outro", not direto.acionar(j, *onde["Salvar pedido"], "Excluir"))
     conferir("não clica no desligado", not direto.acionar(j, *onde["Fechado"], "Fechado"))
     vazio = (onde["Salvar pedido"][0] + 500, onde["Salvar pedido"][1])
-    conferir("onde não há botão, não diz nome nenhum", not direto.nomes_no_ponto(j, *vazio))
+    ditos = direto.nomes_no_ponto(j, *vazio)
+    conferir("onde não há botão, não diz nome nenhum", not ditos, ditos)
 
     conferir("não trouxe o navegador para a frente", u.GetForegroundWindow() == na_frente)
 
-    mao.janela("minimize", tampa)  # o navegador deixa para depois o que ninguém vê
+    destapar()
     mao.trazer_para_frente(j)  # o cursor é para digitar, e quem digita já trouxe a janela
     time.sleep(0.5)
     c = campos["Cliente"]

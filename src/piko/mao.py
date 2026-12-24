@@ -87,14 +87,6 @@ def achar_programa() -> str:
     )
 
 
-def _partes(no: dict):
-    """(endereço, quem é) de cada parte em que dá para mexer, na ordem da tela."""
-    if ref := no.get("ref_id"):
-        yield ref, leitura.quem_e(no)
-    for filho in no.get("children") or []:
-        yield from _partes(filho)
-
-
 @dataclass
 class _Lida:
     """Uma leitura nossa, e a mesma janela lida pelo agent-desktop, se ele precisou."""
@@ -158,7 +150,7 @@ class Mao:
 
     def arvore(self, janela_id: str, prazo_ms: int = 15000) -> dict:
         if dados := leitura.ler(janela_id):
-            partes = dict(_partes(dados["tree"]))
+            partes = dict(leitura.de_mexer(dados["tree"]))
             if partes:
                 self.lidas[next(iter(partes)).partition(":")[0]] = _Lida(janela_id, partes)
             while len(self.lidas) > LEMBRADAS:
@@ -180,7 +172,7 @@ class Mao:
         if lida:
             quem = lida.partes[ref]
             if lida.dele is None:
-                lida.dele = list(_partes(self._arvore_dele(lida.janela)["tree"]))
+                lida.dele = list(leitura.de_mexer(self._arvore_dele(lida.janela)["tree"]))
             iguais = [r for r, q in lida.dele if q == quem]
             aqui = [r for r, q in lida.partes.items() if q == quem]
             if iguais and len(iguais) == len(aqui):

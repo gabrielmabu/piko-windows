@@ -58,6 +58,9 @@ Enquanto você ensina uma tarefa, os passos aparecem numa lista, já com nome:
 Depois é só pedir. A mesma lista mostra em que passo ele está. Se parar no meio, arrume o que falta e diga "continua", ou
 "próximo", se você já fez aquele passo. A senha do sistema ele não guarda: espera você entrar e segue.
 
+No aplicativo do Claude, também: diga o nome da tarefa, no pedido ou numa rotina agendada. Ele faz todos os passos de uma
+vez, sem voltar ao Claude a cada um.
+
 Pode pedir com outras palavras. Se "exportar relatório do sistema" parecer a tarefa que você chamou de "exportar a base
 de vendas", ele pergunta uma vez e aprende o apelido. Para o resto, diga "quando eu falar faturamento, é a base de vendas".
 
@@ -172,6 +175,8 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
   têm o botão "Sempre". Ele vale para aquele arquivo e aquele gesto: excluir, só as linhas com a data do dia; colar e
   escrever, só no fim da aba; salvar, guardando antes uma cópia em Documentos > Piko. Fora disso, o cartão volta. Para
   tirar: botão direito nele > Ajustes > Liberados com "sempre".
+- Pelo aplicativo do Claude, uma tarefa ensinada pede o cartão antes de começar. "Sempre" vale enquanto os passos dela
+  forem os mesmos, e salvar e enviar continuam com o cartão deles.
 - O que ele leu numa janela não vai para um site sem você ver: um cartão mostra o texto, de onde sai e para onde vai.
 - Arquivos: ele mostra o plano antes de mover ou renomear, nunca apaga nem grava por cima, e "desfaz a arrumação"
   devolve tudo ao lugar. Para ler o conteúdo de um arquivo, pede licença para a pasta.
@@ -193,7 +198,7 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
 | A chave, no cofre do Windows | Uma imagem da janela, só se você autorizar |
 | O conteúdo das notas em XML: as contas são feitas aqui | Nome, pasta e data dos arquivos que ele procurar. O conteúdo, só se você autorizar |
 | O que os avisos vigiam | O que você contou no tour e as anotações, no começo de cada conversa |
-| Os cliques que ele observa para oferecer ajuda, só na memória | O nome das tarefas ensinadas parecidas com o pedido e os valores que nelas são sempre iguais |
+| Os cliques que ele observa para oferecer ajuda, só na memória | O nome das tarefas ensinadas parecidas com o pedido e os valores que nelas são sempre iguais. Para o aplicativo do Claude, que é quem sabe o pedido, vão os de todas |
 | As lições, com a aparência dos botões sem nome | Com o Gemini, as instruções do Piko e a lista de ferramentas ficam guardadas no Google por até 30 minutos, para cada resposta custar menos. Nada da tela nem do pedido entra nessa cópia |
 | As teclas que você usa enquanto ensina: ele sabe que você escreveu, não o quê, e depois lê o campo | |
 | O que você manda pelo celular, que vai dele direto para este computador. Já a sua voz, quem transforma em texto é o teclado do celular, e ele pode usar o Google ou a Apple para isso | |

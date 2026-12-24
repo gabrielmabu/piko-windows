@@ -197,13 +197,16 @@ def _descendentes(no: dict):
         yield from _descendentes(filho)
 
 
+def _codigo(no: dict) -> str:
+    return (no.get("native_id") or {}).get("value") or ""
+
+
 def _e_pagina(no: dict) -> bool:
-    if no.get("role") == "webarea":
-        return True
-    return no.get("role") == "document" and (no.get("native_id") or {}).get("value") == "RootWebArea"
+    return no.get("role") == "webarea" or no.get("role") == "document" and _codigo(no) == "RootWebArea"
 
 
-# Nome da barra de endereço no Chrome, Edge e Firefox, em português e inglês.
+ABAS_DO_FIREFOX, BARRA_DO_FIREFOX = "tabbrowser-tabpanels", "urlbar-input"
+# Nome da barra de endereço no Chrome e no Edge, em português e inglês.
 BARRA = ("barra de endereco", "address and search bar", "address bar", "digite um endereco", "enter address")
 MEMORIA = re.compile(r" [-–] (Memory usage|Uso (da|de) mem[óo]ria) [-–] .*$")
 
@@ -212,36 +215,41 @@ MEMORIA = re.compile(r" [-–] (Memory usage|Uso (da|de) mem[óo]ria) [-–] .*$
 class _Moldura:
     """O que o navegador põe em volta da página."""
 
-    paginas: list[dict] = field(default_factory=list)
+    sites: list[dict] = field(default_factory=list)
+    paginas: list[dict] = field(default_factory=list)  # os sites, e os avisos do navegador
     abas: list[Botao] = field(default_factory=list)
     endereco: str = ""
     foco: tuple[str, str] | None = None
 
 
 def _separar_pagina(arvore: dict) -> _Moldura:
-    m = _Moldura()
+    m, titulo, minimizada = _Moldura(), arvore.get("name") or "", "offscreen" in (arvore.get("states") or [])
 
-    def visitar(no: dict) -> None:
+    def visitar(no: dict, do_firefox: bool = False) -> None:
         papel, nome, estados = no.get("role", ""), no.get("name") or "", no.get("states") or []
-        if _e_pagina(no) or no.get("subrole") in ("alertdialog", "dialog") or papel == "dialog":
+        do_firefox = do_firefox or _codigo(no) == ABAS_DO_FIREFOX
+        site = _e_pagina(no) or do_firefox and papel == "document"
+        if site and do_firefox and (nome not in titulo if minimizada else "offscreen" in estados):
+            return  # ele conta também as páginas das outras abas, fora da vista. A de agora dá o nome à janela
+        if site:
+            m.sites.append(no)
+        if site or no.get("subrole") in ("alertdialog", "dialog") or papel == "dialog":
             m.paginas.append(no)  # um aviso do navegador, como “Tem certeza?”, também interessa
             return
         if papel == "tab" and nome and no.get("ref_id"):
             m.abas.append(Botao(MEMORIA.sub("", limpar_rotulo(nome)), no["ref_id"], False, _caixa(no), "tab"))
             return
         if papel in ("textfield", "combobox"):
-            if any(b in normalizar(nome) for b in BARRA):
+            if _codigo(no) == BARRA_DO_FIREFOX or any(b in normalizar(nome) for b in BARRA):
                 m.endereco = no.get("value") or ""
                 if "focused" in estados:
                     m.foco = (papel, nome)
             return
         for filho in no.get("children") or []:
-            visitar(filho)
+            visitar(filho, do_firefox)
 
     visitar(arvore)
-    if not any(_e_pagina(p) for p in m.paginas):
-        return _Moldura()
-    return m
+    return m if m.sites else _Moldura()
 
 
 TITULO = {"system", "minimize", "maximize", "restore", "close"}
@@ -363,7 +371,7 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
         papel = no.get("role", "")
         estados = set(no.get("states") or [])
         nome, valor = (str(no.get(k) or "").translate(INVISIVEIS) for k in ("name", "value"))
-        codigo = (no.get("native_id") or {}).get("value") or ""
+        codigo = _codigo(no)
         if "hidden" in estados:
             return
         if codigo.startswith(COLUNA_DE_ARQUIVO):  # numa pasta cheia, eles escondiam o campo do nome
@@ -515,10 +523,8 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
         ]
 
     janela = dados.get("window") or {}
-    paginas = [
-        (c.largura * c.altura, c, p.get("value") or "") for p in moldura.paginas if _e_pagina(p) and (c := _caixa(p))
-    ]
-    _, area, site = max(paginas, key=lambda p: p[0], default=(0, None, ""))
+    sites = [(c.largura * c.altura, c, p.get("value") or "") for p in moldura.sites if (c := _caixa(p))]
+    _, area, site = max(sites, key=lambda p: p[0], default=(0, None, ""))
     return Tela(
         janela=janela.get("id", ""),
         titulo=janela.get("title", ""),
