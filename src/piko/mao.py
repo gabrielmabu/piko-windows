@@ -4,8 +4,8 @@ O agent-desktop (Vercel Labs, Apache-2.0) lê a tela pela acessibilidade do
 Windows (UI Automation), não por imagem. Cada comando devolve um JSON. Este
 módulo só chama o programa, entende a resposta e transforma falha em exceção.
 
-A leitura da janela é feita antes por aqui mesmo (ver `leitura`), que é muito
-mais rápida. Ele lê quando ela não dá conta, ou quando é ele que vai agir.
+A leitura da janela, e o mais comum do que se faz nela, vai antes direto ao
+Windows (ver `leitura`), que é muito mais rápido. Ele entra quando isso não dá.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -87,11 +88,9 @@ def achar_programa() -> str:
 
 
 def _partes(no: dict):
-    """(endereço, quem é) de cada parte em que dá para mexer, na ordem da tela. O lugar vem por último."""
+    """(endereço, quem é) de cada parte em que dá para mexer, na ordem da tela."""
     if ref := no.get("ref_id"):
-        lugar, codigo = no.get("bounds") or {}, (no.get("native_id") or {}).get("value")
-        lugar = tuple(lugar.get(lado) for lado in ("x", "y", "width", "height"))  # cada um conta numa ordem
-        yield ref, (no.get("role"), no.get("name") or "", codigo or "", lugar)
+        yield ref, leitura.quem_e(no)
     for filho in no.get("children") or []:
         yield from _partes(filho)
 
@@ -167,6 +166,11 @@ class Mao:
             return dados
         return self._arvore_dele(janela_id, prazo_ms)
 
+    def _direto(self, fazer: Callable[..., bool], ref: str, *dados) -> bool:
+        """Faz sem o agent-desktop, se o endereço é da nossa leitura e a parte ainda é a mesma."""
+        lida = self.lidas.get(ref.partition(":")[0])
+        return bool(lida) and fazer(ref, lida.partes[ref], *dados)
+
     def _para_ele(self, ref: str) -> str:
         """O agent-desktop só mexe no que ele mesmo leu. Acha, na leitura dele, a parte que está neste endereço nosso: a
         do mesmo papel, com o mesmo nome e no mesmo lugar. Sem ter certeza, não mexe em nada."""
@@ -219,6 +223,8 @@ class Mao:
         O valor vai pela entrada padrão, para não aparecer na lista de
         processos da máquina.
         """
+        if self._direto(leitura.escrever, ref, valor):
+            return {}
         return self.chamar("set-value", self._para_ele(ref), "--stdin", entrada=valor)
 
     def digitar(self, ref: str, valor: str, janela_id: str, sair: str = "tab") -> None:
@@ -240,12 +246,18 @@ class Mao:
         self.teclas(sair, janela_id, trazer=False)
 
     def focar(self, ref: str) -> dict:
+        if self._direto(leitura.focar, ref):
+            return {}
         return self.chamar("--headed", "focus", self._para_ele(ref))
 
     def escolher(self, ref: str, opcao: str, com_teclado: bool = False) -> dict:
+        if self._direto(leitura.escolher, ref, opcao):
+            return {}
         return self.chamar(*(["--headed"] if com_teclado else []), "select", "--", self._para_ele(ref), opcao)
 
     def marcar(self, ref: str, ligado: bool) -> dict:
+        if self._direto(leitura.marcar, ref, ligado):
+            return {}
         return self.chamar("check" if ligado else "uncheck", self._para_ele(ref))
 
     def clicar(self, ref: str) -> dict:

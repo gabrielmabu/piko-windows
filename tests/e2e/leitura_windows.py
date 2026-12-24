@@ -1,5 +1,5 @@
 """O que o Piko pergunta direto ao Windows tem de sair igual ao que o agent-desktop conta, e bem mais rápido: a lista
-das janelas, e cada parte de dentro delas.
+das janelas, e cada parte de dentro delas. E o que ele faz nelas tem de valer, sem o agent-desktop.
 
 Uso: python tests/e2e/leitura_windows.py CAMINHO_DO_NAVEGADOR
 """
@@ -26,7 +26,9 @@ ESTADOS = {"disabled", "secure", "offscreen", "focused", "checked", "indetermina
 ESTADOS |= {"selected", "readonly"}  # os que o Piko usa
 LADOS = ("x", "y", "width", "height")
 DA_JANELA = ("id", "title", "app_name", "pid", "bounds", "is_focused", "minimized")
-mao, programas, problemas = Mao(), [], []
+mao, programas, problemas, pedidos = Mao(), [], [], []
+chamar = mao.chamar
+mao.chamar = lambda *a, **resto: pedidos.append(" ".join(a[:2])) or chamar(*a, **resto)
 
 
 def conferir(o_que, certo, detalhe=""):
@@ -170,32 +172,114 @@ def pagina_grande():
     conferir("página grande: leu até o fim", "Pedido 699" in achados and len(achados) == 700, str(len(achados)))
 
 
-def powershell(arquivo, titulo, *resto):
+def powershell(arquivo, titulo):
     comando = ["powershell", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(AQUI / arquivo)]
-    programas.append(subprocess.Popen([*comando, str(Path(tempfile.mkdtemp()) / "s.jsonl"), *resto]))
+    programas.append(subprocess.Popen([*comando, str(Path(tempfile.mkdtemp()) / "s.jsonl")]))
     id_ = esperar_janela(titulo)
     time.sleep(1)
+    ler(mao.arvore(id_))  # a primeira de todas também liga o leitor do Windows
     comparar(arquivo, id_)
     return id_
 
 
+class Aberta:
+    """Uma janela e o que se faz nela pelo endereço de cada parte."""
+
+    def __init__(self, id_):
+        self.id, self.tela, self.partes = id_, None, {}
+        self.ler()
+
+    def ler(self):
+        self.tela = ler(mao.arvore(self.id))
+        self.partes = next(reversed(mao.lidas.values())).partes  # endereço -> quem é
+        return self
+
+    def campo(self, nome):
+        return next(c for c in self.tela.campos if c.rotulo == nome)
+
+    def endereco(self, nome):
+        return next(ref for ref, quem in self.partes.items() if quem[1] == nome)
+
+    def faz(self, o_que, nome, *dados):
+        """Só com o que é nosso. E a janela de trás continua atrás."""
+        pedidos.clear()
+        frente, ref = [j["id"] for j in direto.janelas() if j["is_focused"]], self.campo(nome).ref
+        _, levou = medido(lambda: getattr(mao, o_que)(ref, *dados))
+        print(f"  {o_que} {nome}: {levou:.0f} ms", flush=True)
+        conferir(f"{o_que} {nome}, sem o agent-desktop", not pedidos, str(pedidos))
+        if o_que != "focar":
+            conferir("não mudou a janela da frente", frente == [j["id"] for j in direto.janelas() if j["is_focused"]])
+        time.sleep(0.2)
+        self.ler()
+
+    def recusa(self, o_que, nome, *dados):
+        antes = [c.valor for c in self.tela.campos]
+        aceitou = mao._direto(getattr(leitura, o_que), self.endereco(nome), *dados)
+        self.ler()
+        ficou = [c.valor for c in self.tela.campos]
+        conferir(f"não consegue {o_que} em {nome}", not aceitou and antes == ficou, f"{aceitou} {ficou}")
+
+
 def formulario():
-    """E os endereços da nossa leitura servem para o agent-desktop agir."""
-    id_ = powershell("formulario_windows.ps1", "Pedido de Venda")
-    tela = ler(mao.arvore(id_))
-    campo = next(c for c in tela.campos if c.tipo == "texto" and not c.travado)
-    mao.escrever(campo.ref, "teste 123")
-    depois = ler(mao.arvore(id_))
-    conferir("escreveu pelo endereço nosso", "teste 123" in [c.valor for c in depois.campos], str(depois.campos))
-    velho = next(iter(mao.lidas))
-    lida = mao.lidas[velho]
-    ref, quem = next(iter(lida.partes.items()))
-    lida.partes[ref] = (quem[0], "outro nome", "", (1, 2, 3, 4))
+    """Controles do próprio Windows."""
+    aberta = Aberta(powershell("formulario_windows.ps1", "Pedido de Venda"))
+    mao.trazer_para_frente(aberta.id)
+    aberta.faz("focar", "Quantidade")
+    conferir("o cursor está nela", aberta.tela.foco == ("textfield", "Quantidade"), str(aberta.tela.foco))
+    aberta.faz("focar", "Produto")
+    conferir("o cursor está na lista", aberta.tela.foco == ("combobox", "Produto"), str(aberta.tela.foco))
+    aberta.recusa("escolher", "Produto", "Água 30L")
+    aberta.recusa("escolher", "Cliente", "Água 20L")
+
+    ref, quem = aberta.campo("Cliente").ref, aberta.partes[aberta.campo("Cliente").ref]
+    for outro in (("textfield", "Fornecedor", *quem[2:]), (*quem[:3], (1.0, 2.0, 3.0, 4.0))):
+        aberta.partes[ref] = outro
+        conferir("não mexe no que já é outra coisa", not mao._direto(leitura.escrever, ref, "errado"))
+    aberta.partes[ref] = ("textfield", "Fornecedor", "", (1.0, 2.0, 3.0, 4.0))
     try:
-        mao.clicar(ref)
-        conferir("não mexe no que já não está lá", False)
+        mao.escrever(ref, "errado")
+        conferir("nem o agent-desktop", False)
     except ErroMao as erro:
-        conferir("não mexe no que já não está lá", erro.codigo == "STALE_REF" and erro.pode_repetir, str(erro))
+        conferir("nem o agent-desktop", erro.codigo == "STALE_REF" and erro.pode_repetir, str(erro))
+    aberta.ler()
+    conferir("Cliente ficou como estava", aberta.campo("Cliente").valor == "", aberta.campo("Cliente").valor)
+    conferir("endereço velho não vale", not mao._direto(leitura.escrever, ref, "errado"))
+    mao.clicar(aberta.tela.botao("Salvar").ref)  # este é só do agent-desktop
+    conferir("e ele entende o nosso endereço", "Erro: informe o cliente" in aberta.ler().tela.textos)
+    return aberta
+
+
+def agir():
+    """Sem trazer para a frente a janela em que se escreve."""
+    antiga = formulario()
+    moderna = Aberta(powershell("moderno_windows.ps1", "Cadastro Moderno"))  # abriu por cima
+    antiga.faz("escrever", "Cliente", "São João & filhos")
+    antiga.faz("escrever", "Quantidade", "50")
+    antiga.faz("escrever", "Quantidade", "")
+    antiga.faz("escolher", "Produto", "Água 500ml")
+    ditos = {c.rotulo: c.valor for c in antiga.tela.campos}
+    esperado = {"Cliente": "São João & filhos", "CNPJ": "", "Produto": "Água 500ml", "Quantidade": ""}
+    conferir("ficou como pedido", {n: ditos[n] for n in esperado} == esperado, str(ditos))
+
+    mao.trazer_para_frente(antiga.id)
+    moderna.faz("escrever", "Nome", "Padaria “Sol”, 2ª loja")
+    conferir("o programa soube", "escreveram: Padaria “Sol”, 2ª loja" in moderna.tela.textos, str(moderna.tela.textos))
+    moderna.faz("marcar", "Urgente", True)
+    conferir("o programa soube que marcaram", "marcaram" in moderna.tela.textos, str(moderna.tela.textos))
+    moderna.faz("marcar", "Urgente", True)
+    conferir("continua marcada", moderna.campo("Urgente").valor == "sim", moderna.campo("Urgente").valor)
+    moderna.faz("marcar", "Urgente", False)
+    conferir("desmarcou", moderna.campo("Urgente").valor == "não", moderna.campo("Urgente").valor)
+    for ligado in (True, False):
+        moderna.faz("marcar", "Talvez", ligado)
+        valor = moderna.campo("Talvez").valor
+        conferir(f"a de três estados ficou {valor}", valor == ("sim" if ligado else "não"))
+    for nome in ("Fixo", "Travado", "Chave"):
+        moderna.recusa("escrever", nome, "errado")
+    mao.trazer_para_frente(moderna.id)
+    moderna.faz("focar", "Nome")
+    conferir("o cursor está em Nome", moderna.tela.foco == ("textfield", "Nome"), str(moderna.tela.foco))
+    comparar("moderno_windows.ps1, depois de tudo", moderna.id)
 
 
 def do_windows():
@@ -232,7 +316,7 @@ def rodar(cenario, *dados):
 try:
     servidor = ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
-    rodar(formulario)
+    rodar(agir)
     rodar(janelas)
     rodar(programas_de_todos)
     rodar(powershell, "antigo_windows.ps1", "Sistema Comercial")

@@ -1102,20 +1102,17 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
             if campo.valor != item.valor and not (pagina and self._marcar_na_pagina(j, campo)):
                 self.mao.clicar(campo.ref)
             return
-        if campo.tipo == "lista":
+        if campo.tipo == "lista" and not pagina:
             try:
                 self.mao.escolher(campo.ref, item.valor)
-                if not pagina or self._ficou(j, campo, item.valor):
-                    return
             except ErroMao:
-                if not pagina:
-                    # Com o foco na lista fechada, digitar o nome já escolhe. Sem Enter, que gravaria a tela.
-                    self._focar_campo(j, campo, pagina)
-                    digitar(item.valor, j["pid"])
-                    time.sleep(0.2)
-                    return
-            if self._escolher_na_lista(j, campo, item):
-                return
+                # Com o foco na lista fechada, digitar o nome já escolhe. Sem Enter, que gravaria a tela.
+                self._focar_campo(j, campo, pagina)
+                digitar(item.valor, j["pid"])
+                time.sleep(0.2)
+            return
+        if campo.tipo == "lista" and self._escolher_na_lista(j, campo, item):
+            return
         self._teclar(j, campo, item.valor, "" if pagina else "tab")
 
     @staticmethod
@@ -1133,10 +1130,6 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
         onde = (j["id"], c.x + c.largura / 2, c.meio) if pagina and c else None
         if not onde or not direto.focar(*onde, campo.rotulo, (c.x, c.y, c.largura, c.altura)):
             self.mao.focar(campo.ref)
-
-    def _ficou(self, j: dict, campo: Campo, valor: str) -> bool:
-        achado = self._mesmo_campo(self._ler(j["id"]), campo)
-        return bool(achado) and iguais(valor, achado.valor, "texto")
 
     def _escolher_na_lista(self, j: dict, campo: Campo, item: Item) -> bool:
         """Lista que o próprio site desenha: só vale a opção clicada. O texto escrito na caixa fica lá, parece certo, e

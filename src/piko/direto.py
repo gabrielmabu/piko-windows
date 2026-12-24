@@ -320,12 +320,31 @@ if NO_WINDOWS:
         """Troca o que está escrito num campo de uma janela de pergunta, como o nome em “Salvar como”, e confere com
         ele. Falso se ali não há um campo, ou se ele não ficou com o texto."""
         h = _campo_em(janela, x, y)
-        if not h or _u.GetWindowLongW(h, -16) & 0x800 or _texto_de(h, 300) is None:  # ES_READONLY, ou de senha
+        return bool(h) and trocar_texto(h, texto)
+
+    def trocar_texto(h: int, texto: str) -> bool:
+        if _u.GetWindowLongW(h, -16) & 0x800 or _texto_de(h, 300) is None:  # ES_READONLY, ou de senha
             return False
         novo = ctypes.create_unicode_buffer(texto)
         _perguntar(h, 0x00B1, 0, _P(-1))  # EM_SETSEL: tudo
         _perguntar(h, 0x00C2, 1, ctypes.cast(novo, _P), 1000)  # EM_REPLACESEL: como se a pessoa digitasse
         return _texto_de(h, 300) == texto
+
+    def escolher_na_lista(h: int, opcao: str) -> bool:
+        """Falso se não é uma lista do Windows, ou se não há nela uma só opção com esse nome."""
+        estilo = _u.GetWindowLongW(h, -16)
+        # Desenhada pelo programa (CBS_OWNERDRAW), e sem os textos (CBS_HASSTRINGS)?
+        if "combobox" not in _classe(h).lower() or estilo & 0x30 and not estilo & 0x200:
+            return False
+        nome = ctypes.create_unicode_buffer(opcao)
+        qual = _perguntar(h, 0x0158, -1, ctypes.cast(nome, _P), 1000)  # CB_FINDSTRINGEXACT, do começo
+        if qual < 0 or _perguntar(h, 0x0158, qual, ctypes.cast(nome, _P), 1000) != qual:
+            return False
+        if _perguntar(h, 0x014E, qual, prazo=1000) != qual:  # CB_SETCURSEL
+            return False
+        # O que ela diria à janela se a pessoa escolhesse: WM_COMMAND com CBN_SELCHANGE. É aí que o programa reage.
+        _perguntar(_u.GetAncestor(h, 1), 0x0111, 1 << 16 | _u.GetDlgCtrlID(h) & 0xFFFF, h, 1000)
+        return True
 
     # --- o que há num ponto da página ---
 

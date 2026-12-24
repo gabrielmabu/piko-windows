@@ -155,6 +155,29 @@ def test_ler_nao_chama_o_agent_desktop_e_agir_usa_o_endereco_dele(mao):
     assert mao.pedidos[-1] == ("click", "@s1:e7")  # o que já é dele segue como está
 
 
+@pytest.mark.parametrize(
+    ("acao", "dados", "dele"),
+    [
+        ("focar", (), "--headed"),
+        ("escrever", ("Ana",), "set-value"),
+        ("marcar", (True,), "check"),
+        ("escolher", ("Sim",), "select"),
+    ],
+)
+def test_o_que_da_para_fazer_direto_nao_chama_o_agent_desktop(mao, monkeypatch, acao, dados, dele):
+    mao.nossa = mao.dele = [("textfield", "Nome", 30, "t1")]
+    ref, diretos, deu = endereco(mao, 0), [], [True]
+    monkeypatch.setattr(leitura, acao, lambda *pedido: diretos.append(pedido) or deu[0])
+    getattr(mao, acao)(ref, *dados)
+    assert diretos == [(ref, ("textfield", "Nome", "t1", (30, 1.0, 9.0, 9.0)), *dados)] and not mao.pedidos
+    deu[0] = False
+    getattr(mao, acao)(ref, *dados)
+    assert [p[0] for p in mao.pedidos] == ["snapshot", dele]
+    diretos.clear()
+    getattr(mao, acao)("@s1:e7", *dados)  # esta foi ele que leu
+    assert not diretos and "@s1:e7" in mao.pedidos[-1]
+
+
 def test_partes_identicas_valem_pela_ordem_e_na_duvida_nao_mexe(mao):
     mao.nossa = mao.dele = [("button", "Abrir", 10, "")] * 3
     ref = endereco(mao, 1)

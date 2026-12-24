@@ -1,19 +1,23 @@
-"""Lê uma janela inteira numa pergunta só ao Windows.
+"""Lê uma janela inteira numa pergunta só ao Windows, e age no que leu.
 
 O agent-desktop anda de parte em parte, e cada passo é uma pergunta ao programa: meio segundo numa página, dois e meio
 em “Salvar como”. Aqui uma pergunta traz tudo, e leva de cinco a vinte vezes menos. A árvore sai no formato da dele, com
 os mesmos papéis, nomes e estados, e quem usa não nota a diferença. As regras para isso são as que ele segue.
+
+Para agir, ele teria de ler tudo de novo antes. Aqui cada parte lida continua à mão, e basta conferir que ela é a mesma.
 """
 
 from __future__ import annotations
 
 import itertools
 import logging
+import re
 from collections.abc import Callable
 
 from .teclado import NO_WINDOWS
 
 NOSSA = "@p"  # começo do endereço de cada parte lida aqui. O agent-desktop não o conhece: ver `Mao._para_ele`
+JANELAS_A_MAO = 3  # de que se guardam as partes da última leitura. Quem age, age logo depois de ler
 ACORDADO = 32  # partes. Com menos que isso, o navegador ainda não montou a página, e o agent-desktop sabe acordá-lo
 
 # O que se pergunta de cada parte, pelo número que o Windows dá a cada coisa.
@@ -137,21 +141,30 @@ def descrever(saber: Callable, etiqueta: Callable[[], str] = lambda: "") -> dict
     return no
 
 
+def quem_e(no: dict) -> tuple:
+    """O que diz que uma parte é a mesma: papel, nome, código e lugar."""
+    lugar, codigo = no.get("bounds") or {}, (no.get("native_id") or {}).get("value")
+    lugar = tuple(lugar.get(lado) for lado in ("x", "y", "width", "height"))  # cada leitura conta numa ordem
+    return no.get("role"), no.get("name") or "", codigo or "", lugar
+
+
 if NO_WINDOWS:
     import ctypes
     import struct
     import threading
+    import time
     from ctypes import wintypes
 
-    from .direto import AParte
-    from .teclado import _classe, _perguntar
+    from .direto import AParte, escolher_na_lista, trocar_texto
+    from .teclado import _campo_com_foco, _classe, _perguntar
 
     _P, _HR = ctypes.c_void_p, ctypes.HRESULT
     _PP, _PI = ctypes.POINTER(_P), ctypes.POINTER(ctypes.c_int)
     _ole, _aut, _u = ctypes.OleDLL("ole32"), ctypes.WinDLL("oleaut32"), ctypes.WinDLL("user32")
     _ole.CoInitializeEx.argtypes = [_P, wintypes.DWORD]
     _aut.SysFreeString.argtypes = _aut.VariantClear.argtypes = [_P]
-    _u.IsIconic.argtypes = [_P]
+    _aut.SysAllocString.argtypes, _aut.SysAllocString.restype = [ctypes.c_wchar_p], _P
+    _u.IsIconic.argtypes, _u.IsChild.argtypes = [_P], [_P, _P]
     _u.InternalGetWindowText.argtypes = [_P, ctypes.c_wchar_p, ctypes.c_int]
     _u.SetThreadDpiAwarenessContext.argtypes = [_P]
 
@@ -169,7 +182,7 @@ if NO_WINDOWS:
     _soltar = ctypes.WINFUNCTYPE(ctypes.c_ulong)(2, "Release")
     # Do próprio leitor do Windows.
     _da_janela, _tudo_serve, _novo_pedido = _metodo(10, _P, _P, _PP), _metodo(21, _PP), _metodo(20, _PP)
-    _no_maximo_por = _metodo(63, wintypes.DWORD)
+    _no_maximo_por, _tomar_a_frente = _metodo(63, wintypes.DWORD), _metodo(59, ctypes.c_int)
     # Do pedido: o que trazer, e de quem.
     _trazer, _alcance, _filtro = _metodo(3, ctypes.c_int), _metodo(7, ctypes.c_int), _metodo(9, _P)
     # De cada parte. O que é comum a todas tem pergunta própria, mais rápida.
@@ -183,24 +196,32 @@ if NO_WINDOWS:
     _tipo_dela = _metodo(53, _PI)
     # Da lista de filhos.
     _quantos, _pegar = _metodo(3, _PI), _metodo(4, ctypes.c_int, _PP)
+    # De uma parte, para agir nela. O que ela sabe fazer é outro objeto: receber um valor, marcar e dizer se está.
+    _receber_o_cursor, _tem_o_cursor = _metodo(3), _metodo(26, _PI)
+    _de_novo, _controle_dela, _o_que_faz = _metodo(9, _P, _PP), _metodo(36, _PP), _metodo(14, ctypes.c_int, _P, _PP)
+    _por_valor, _marcar, _marcada_agora = _metodo(3, _P), _metodo(3), _metodo(4, _PI)
+    DE_VALOR = 10002, _codigo_de("{a94cd8b1-0844-4cd6-9d2d-640537ab39e9}")
+    DE_MARCA = 10015, _codigo_de("{94cf8058-9b8d-4ab9-8bfd-4cd0a33c8c70}")
 
     _daqui = threading.local()  # os objetos do Windows são da thread que os criou
 
     def _preparar() -> None:
         _ole.CoInitializeEx(None, 0)
         _u.SetThreadDpiAwarenessContext(_P(-4))  # os lugares em pixels de verdade
-        _daqui.leitor, _daqui.pedido, serve = _P(), _P(), _P()
+        _daqui.leitor, _daqui.pedido, _daqui.so_ela, serve = _P(), _P(), _P(), _P()
         _ole.CoCreateInstance(
             _codigo_de("{e22ad333-b25f-460c-83d0-0581107395c9}"), None, 1,
             _codigo_de("{34723aff-0c9d-49d0-9896-7ab52df8cd8a}"), ctypes.byref(_daqui.leitor),
         )  # fmt: skip
         _no_maximo_por(_daqui.leitor, 8000)  # milissegundos à espera de um programa que não responde
-        _novo_pedido(_daqui.leitor, ctypes.byref(_daqui.pedido))
-        for pergunta in TUDO:
-            _trazer(_daqui.pedido, pergunta)
+        _tomar_a_frente(_daqui.leitor, 0)  # escrever e marcar não trazem a janela para a frente
         _tudo_serve(_daqui.leitor, ctypes.byref(serve))
-        _filtro(_daqui.pedido, serve)
-        _alcance(_daqui.pedido, 7)  # ela, as de dentro, e as de dentro delas
+        for pedido, alcance in ((_daqui.pedido, 7), (_daqui.so_ela, 1)):  # ela e tudo o que há dentro, ou só ela
+            _novo_pedido(_daqui.leitor, ctypes.byref(pedido))
+            for pergunta in TUDO:
+                _trazer(pedido, pergunta)
+            _filtro(pedido, serve)
+            _alcance(pedido, alcance)
 
     _a_parte = AParte(_preparar)
 
@@ -271,53 +292,195 @@ if NO_WINDOWS:
                 _soltar(lista)
         return achados
 
+    def _contar(parte: _P) -> dict:
+        no, r = descrever(_de(parte), lambda: _nome_da_etiqueta(parte)), wintypes.RECT()
+        _lugar(parte, ctypes.byref(r))
+        largura, altura = max(0, r.right - r.left), max(0, r.bottom - r.top)
+        no["bounds"] = {"x": float(r.left), "y": float(r.top), "width": float(largura), "height": float(altura)}
+        return no
+
     _vez = itertools.count(1)
 
-    def _inteira(h: int) -> tuple[dict, int]:
+    # Da última leitura de cada janela: endereço -> a parte, como o Windows a conhece. E as que já não interessam.
+    _a_mao: dict[str, dict[str, _P]] = {}
+    _sobras: list[_P] = []
+
+    def _inteira(h: int) -> tuple[dict, int, dict[str, _P]]:
+        """(a árvore, quantas partes ela tem, as em que dá para mexer)."""
+        while _sobras:
+            _soltar(_sobras.pop())
         raiz, topo, comeco, n = _P(), [], f"{NOSSA}{next(_vez)}:", 0
-        escondida, r = bool(_u.IsIconic(h)), wintypes.RECT()
+        escondida, de_mexer = bool(_u.IsIconic(h)), {}
         _da_janela(_daqui.leitor, h, _daqui.pedido, ctypes.byref(raiz))
         faltam = [(raiz, topo)]
         try:
             while faltam:  # de cima para baixo, na ordem da tela
-                parte, irmaos = faltam.pop()
-                try:
-                    no = descrever(_de(parte), lambda parte=parte: _nome_da_etiqueta(parte))
-                    _lugar(parte, ctypes.byref(r))
-                    no["bounds"] = {
-                        "x": float(r.left), "y": float(r.top),
-                        "width": float(max(0, r.right - r.left)), "height": float(max(0, r.bottom - r.top)),
-                    }  # fmt: skip
-                    if escondida and "offscreen" not in no["states"]:
-                        no["states"].append("offscreen")
-                    if "ref_id" in no:
-                        no["ref_id"] = f"{comeco}{n}"
-                    no["children"], n = [], n + 1
-                    irmaos.append(no)
-                    faltam += [(filho, no["children"]) for filho in reversed(_de_dentro(parte))]
-                finally:
+                parte, irmaos = faltam[-1]
+                no = _contar(parte)
+                if escondida and "offscreen" not in no["states"]:
+                    no["states"].append("offscreen")
+                no["children"] = []
+                dentro = [(filho, no["children"]) for filho in reversed(_de_dentro(parte))]
+                faltam[-1:] = dentro
+                if "ref_id" in no:
+                    no["ref_id"] = f"{comeco}{n}"
+                    de_mexer[no["ref_id"]] = parte
+                else:
                     _soltar(parte)
-        finally:
-            for parte, _ in faltam:
+                irmaos.append(no)
+                n += 1
+        except Exception:
+            for parte in (*(p for p, _ in faltam), *de_mexer.values()):
                 _soltar(parte)
-        return topo[0], n
+            raise
+        return topo[0], n, de_mexer
+
+    def _nao_deu(o_que: str, erro: Exception) -> None:
+        logging.getLogger("piko").info("não %s direto: %s", o_que, type(erro).__name__)
+        if isinstance(erro, TimeoutError):  # a thread que travou ainda pode estar com elas
+            _a_mao.clear()
+            _sobras.clear()
 
     def ler(janela: str) -> dict | None:
         """None se não deu: aí quem lê é o agent-desktop."""
         h, titulo = int(janela.removeprefix("w-")), ctypes.create_unicode_buffer(1000)
+        _sobras.extend(_a_mao.pop(janela, {}).values())
+        if len(_a_mao) >= JANELAS_A_MAO:
+            _sobras.extend(_a_mao.pop(next(iter(_a_mao))).values())
         try:
             if _perguntar(h, 0, prazo=1000) < 0:  # ocupado, ou já fechou
                 return None
-            arvore, quantas = _a_parte(lambda: _inteira(h), 12)
+            arvore, quantas, _a_mao[janela] = _a_parte(lambda: _inteira(h), 12)
         except Exception as erro:
-            logging.getLogger("piko").info("não li direto: %s", type(erro).__name__)
+            _nao_deu("li", erro)
             return None
         if quantas <= ACORDADO and _classe(h).startswith("Chrome_WidgetWin"):
             return None
         _u.InternalGetWindowText(h, titulo, 1000)
         return {"complete": True, "window": {"id": janela, "title": titulo.value}, "tree": arvore}
 
+    # --- agir ---
+
+    def _na_mesma(ref: str, quem: tuple, fazer: Callable[[_P], bool]) -> bool:
+        """Faz isso na parte desse endereço, se ela ainda é quem era: a linha de uma lista vira outra quando ela rola.
+        Falso se não deu, ou se não dá para ter certeza de que valeu. Quem tenta então é o agent-desktop."""
+        parte = next((partes[ref] for partes in _a_mao.values() if ref in partes), None)
+        if not parte:
+            return False
+
+        def agir() -> bool:
+            agora = _P()
+            _de_novo(parte, _daqui.so_ela, ctypes.byref(agora))
+            try:
+                return quem_e(_contar(agora)) == quem and fazer(agora)
+            finally:
+                _soltar(agora)
+
+        try:
+            return _a_parte(agir, 5)
+        except Exception as erro:
+            _nao_deu("agi", erro)
+            return False
+
+    def _controle(parte: _P) -> int:
+        """A janelinha que ela é para o Windows. Zero num programa que desenha os próprios campos."""
+        h = _P()
+        _controle_dela(parte, ctypes.byref(h))
+        return h.value or 0
+
+    def _com_o_que_faz(parte: _P, o_que: tuple, usar: Callable[[_P], bool]) -> bool:
+        achado = _P()
+        _o_que_faz(parte, *o_que, ctypes.byref(achado))
+        if not achado:
+            return False
+        try:
+            return usar(achado)
+        finally:
+            _soltar(achado)
+
+    def _ate(certo: Callable[[], bool], segundos: float) -> bool:
+        limite = time.monotonic() + segundos
+        while not certo():
+            if time.monotonic() > limite:
+                return False
+            time.sleep(0.01)
+        return True
+
+    def focar(ref: str, quem: tuple) -> bool:
+        """Põe o cursor nela."""
+
+        def por(parte: _P) -> bool:
+            h, sim = _controle(parte), ctypes.c_int()
+
+            def chegou() -> bool:
+                _tem_o_cursor(parte, ctypes.byref(sim))
+                onde = _campo_com_foco()[0] if h and not sim.value else None  # numa lista, é na caixa de dentro dela
+                return bool(sim.value or onde and (onde[0] == h or _u.IsChild(h, onde[0])))
+
+            _receber_o_cursor(parte)
+            return _ate(chegou, 0.3)
+
+        return _na_mesma(ref, quem, por)
+
+    def escrever(ref: str, quem: tuple, texto: str) -> bool:
+        """Troca o que está escrito nela. Quem leu a tela depois é que sabe se o programa aceitou."""
+
+        def por(parte: _P) -> bool:
+            saber = _de(parte)
+            if saber(SENHA) or not saber(LIGADO) or not _de_escrever(saber):
+                return False
+            h = _controle(parte)
+            if h and re.search(r"(^|\.)(edit|richedit[^.]*)(\.|$)", _classe(h), re.IGNORECASE):
+                return trocar_texto(h, texto)  # como se a pessoa digitasse: o programa fica sabendo
+
+            def usar(valor: _P) -> bool:
+                dito = _aut.SysAllocString(texto)
+                try:
+                    _por_valor(valor, dito)
+                    return True
+                finally:
+                    _aut.SysFreeString(dito)
+
+            return _com_o_que_faz(parte, DE_VALOR, usar)
+
+        return _na_mesma(ref, quem, por)
+
+    def marcar(ref: str, quem: tuple, ligado: bool) -> bool:
+        def usar(marca: _P) -> bool:
+            estado = ctypes.c_int()
+
+            def agora() -> int:
+                _marcada_agora(marca, ctypes.byref(estado))
+                return estado.value
+
+            for _ in range(2):  # a de três estados passa por um a mais
+                antes = agora()
+                if antes == ligado:
+                    return True
+                _marcar(marca)
+                if not _ate(lambda antes=antes: agora() != antes, 0.5):
+                    return False
+            return agora() == ligado
+
+        return _na_mesma(ref, quem, lambda parte: bool(_de(parte)(LIGADO)) and _com_o_que_faz(parte, DE_MARCA, usar))
+
+    def escolher(ref: str, quem: tuple, opcao: str) -> bool:
+        """Só nas listas do próprio Windows. As outras precisam abrir."""
+        return _na_mesma(ref, quem, lambda parte: escolher_na_lista(_controle(parte), opcao))
+
 else:
 
     def ler(janela: str) -> dict | None:
         return None
+
+    def focar(ref: str, quem: tuple) -> bool:
+        return False
+
+    def escrever(ref: str, quem: tuple, texto: str) -> bool:
+        return False
+
+    def marcar(ref: str, quem: tuple, ligado: bool) -> bool:
+        return False
+
+    def escolher(ref: str, quem: tuple, opcao: str) -> bool:
+        return False

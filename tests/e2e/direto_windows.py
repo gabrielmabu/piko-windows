@@ -189,7 +189,7 @@ def do_windows():
 
 
 def da_foto(j):
-    marca = medir("a marca das janelas", direto.marca_das_janelas)
+    marca = medir("a lista das janelas", direto.janelas)
     um = medir("tirar a foto da que está tapada", lambda: direto.foto(j))
     conferir("a janela deixou tirar a foto", bool(um), um)
     if um:
@@ -199,9 +199,9 @@ def da_foto(j):
         b = next(k["bounds"] for k in mao.janelas() if k["id"] == j)
         sobra = (um[1]["x"] - b["x"], b["x"] + b["width"] - um[1]["x"] - um[1]["width"], um[1]["y"] - b["y"])
         conferir("a foto diz o lugar certo", all(0 <= s <= 20 for s in sobra), (um[1], b))
-    conferir("parada, a marca é a mesma", marca == direto.marca_das_janelas())
+    conferir("parada, a lista é a mesma", marca == direto.janelas())
     mao.janela("minimize", j)
-    conferir("minimizada, a marca mudou", esperar(lambda: marca != direto.marca_das_janelas(), 3))
+    conferir("minimizada, a lista mudou", esperar(lambda: marca != direto.janelas(), 3))
     conferir("e não há foto", direto.foto(j) is None)
     mao.janela("restore", j)
     time.sleep(1)
