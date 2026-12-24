@@ -164,7 +164,7 @@ if NO_WINDOWS:
         elas umas dez vezes a cada ação."""
         todas, titulo, some, r = [], ctypes.create_unicode_buffer(512), _D(), wintypes.RECT()
         _u.EnumWindows(_VISITA(lambda h, _: not todas.append(h)), None)
-        na_frente, achadas = _u.GetForegroundWindow(), []
+        na_frente, achadas, vistas = _u.GetForegroundWindow(), [], set()
         with _pixels_reais():
             for h in todas:
                 if not _u.IsWindowVisible(h) or _u.GetWindowLongW(h, -20) & 0x80:  # WS_EX_TOOLWINDOW: barra solta
@@ -173,10 +173,11 @@ if NO_WINDOWS:
                 _dwm.DwmGetWindowAttribute(h, 14, ctypes.byref(some), 4)  # DWMWA_CLOAKED: em outra área de trabalho
                 tem_lugar = _u.GetWindowRect(h, ctypes.byref(r)) and r.right > r.left and r.bottom > r.top
                 frente = h == na_frente
-                if _classe(h) == "Ghost":  # no lugar da que travou, o Windows põe uma cópia, e esconde a de verdade
+                if _classe(h) == "Ghost":  # a cópia que o Windows põe na frente da que travou. A de verdade vem depois
                     h = _u.HungWindowFromGhostWindow(h) or h
-                if some.value or not tem_lugar or not (pid := _dono_de_verdade(h)):
+                if some.value or not tem_lugar or h in vistas or not (pid := _dono_de_verdade(h)):
                     continue
+                vistas.add(h)
                 # Esta lê o título sem perguntar ao programa, que pode estar travado.
                 tamanho = _u.InternalGetWindowText(h, titulo, 512)
                 lugar = zip(

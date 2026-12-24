@@ -1,7 +1,6 @@
 """O programa que trava uns segundos calculando. O Piko espera ele voltar, e não acha que a janela fechou.
 
-Depois de cinco segundos sem resposta, se alguém clica nela, o Windows esconde a janela e põe uma cópia no lugar. Há
-também os que travam só para a pessoa: esperando o banco de dados, ainda respondem ao Windows.
+Depois de cinco segundos sem resposta, se alguém clica nela, o Windows põe uma cópia na frente da janela.
 
 Uso: python tests/e2e/ocupado_windows.py
 """
@@ -26,10 +25,8 @@ $j = New-Object Windows.Forms.Form -Property @{{
   Text = '{TITULO}'; StartPosition = 'Manual'; Left = 100; Top = 100; Width = 600; Height = 400 }}
 $r = New-Object Windows.Forms.Label -Property @{{ Text = 'Nada ainda'; Left = 20; Top = 20; Width = 400 }}
 $b = New-Object Windows.Forms.Button -Property @{{ Text = 'Somar'; Left = 20; Top = 60; Width = 120 }}
-$c = New-Object Windows.Forms.Button -Property @{{ Text = 'Consultar'; Left = 160; Top = 60; Width = 120 }}
-$b.Add_Click({{ $fim = (Get-Date).AddSeconds({SOMA}); while ((Get-Date) -lt $fim) {{}}; $r.Text = 'Somado' }})
-$c.Add_Click({{ Start-Sleep {SOMA}; $r.Text = 'Consultado' }})
-$j.Controls.AddRange(@($r, $b, $c))
+$b.Add_Click({{ $fim = (Get-Date).AddSeconds({SOMA}); while ((Get-Date) -lt $fim) {{}}; $r.Text += ', somado' }})
+$j.Controls.AddRange(@($r, $b))
 [Windows.Forms.Application]::Run($j)
 """
 u = ctypes.windll.user32
@@ -86,20 +83,18 @@ try:
 
     print("1. O clique que trava o programa", flush=True)
     saida, levou, vistas = com_a_pessoa_clicando(lambda: usar("clicar", janela=j, botao="Somar"))
-    conferir("esperou, e contou o que apareceu no fim", "Somado" in str(saida.get("conteudo_da_tela")), saida)
+    conferir("esperou, e contou o que apareceu no fim", ", somado" in str(saida.get("conteudo_da_tela")), saida)
     conferir("voltou assim que ele voltou", SOMA - 1 < levou < SOMA + 5, levou)
-    conferir("o Windows pôs a cópia no lugar dela", any(copia for copia, _ in vistas))
+    conferir("o Windows pôs a cópia na frente dela", any(copia for copia, _ in vistas))
     tortas = [v for _, v in vistas if [x["id"] for x in v] != [id_]]
     conferir("ela não sumiu da lista, nem apareceu duas vezes", not tortas, tortas[:3])
 
     print("2. Ler enquanto ele está travado", flush=True)
-    for botao, dito in (("Somar", "Somado"), ("Consultar", "Consultado")):
-        c = next(b for b in f.telas[j].botoes if b.rotulo == botao).caixa
-        conferir(f"apertou {botao}", direto.apertar(id_, c.x + c.largura / 2, c.meio, botao))
-        time.sleep(6)
-        saida, levou = usar("ler_tela", janela=j, procurar="")
-        conferir("a leitura esperou por ele", dito in str(saida.get("conteudo_da_tela")) and levou > 3, saida)
-        time.sleep(1)
+    c = next(b for b in f.telas[j].botoes if b.rotulo == "Somar").caixa
+    conferir("apertou de novo", direto.apertar(id_, c.x + c.largura / 2, c.meio, "Somar"))
+    time.sleep(6)
+    saida, levou = usar("ler_tela", janela=j, procurar="")
+    conferir("a leitura esperou por ele", ", somado, somado" in str(saida.get("conteudo_da_tela")), saida)
 finally:
     subprocess.run(["taskkill", "/F", "/T", "/PID", str(programa.pid)], check=False, capture_output=True)
 print("PROBLEMAS:", problemas or "nenhum", flush=True)

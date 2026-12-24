@@ -69,6 +69,7 @@ jobs:
           Testar 'geral' @('tests/e2e/geral_windows.py')
           Testar 'direto' @('tests/e2e/direto_windows.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')
           Testar 'leitura' @('tests/e2e/leitura_windows.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe')
+          Testar 'ocupado' @('tests/e2e/ocupado_windows.py')
           Testar 'arquivos' @('tests/e2e/arquivos_windows.py')
           Testar 'grade' @('tests/e2e/grade.py')
           Testar 'mascote' @('tests/e2e/mascote_windows.py')
