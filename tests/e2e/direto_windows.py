@@ -65,6 +65,7 @@ def a_janela(saida: str) -> None:
             anotar(NOMES[qual])
             if qual == 104:
                 anotar(f"respondeu {win32gui.MessageBox(h, 'Gravar mesmo?', 'Confirma do Piko', 4)}")  # Sim e Não
+        return 1
 
     win32gui.DialogBoxIndirect(win32gui.GetModuleHandle(None), MODELO, 0, {0x0111: comando})  # WM_COMMAND
 
@@ -251,6 +252,9 @@ def da_pagina(navegador):
     vazio = (onde["Salvar pedido"][0] + 500, onde["Salvar pedido"][1])
     conferir("onde não há botão, não diz nome nenhum", not direto.nomes_no_ponto(j, *vazio))
 
+    conferir("não trouxe o navegador para a frente", u.GetForegroundWindow() == na_frente)
+
+    mao.trazer_para_frente(j)  # o cursor é para digitar, e quem digita já trouxe a janela
     c = campos["Cliente"]
     meio, caixa = (c.x + c.largura / 2, c.meio), (c.x, c.y, c.largura, c.altura)
     conferir("não põe o cursor se o nome é outro", not direto.focar(j, *meio, "Fornecedor", caixa))
@@ -263,7 +267,6 @@ def da_pagina(navegador):
     conferir("não põe o cursor no que é só de ler", not direto.focar(j, *meio, "Total", caixa))
     time.sleep(0.5)
     conferir("não mexeu em mais nada", len(recebidos) == len(esperados) + 1, recebidos)
-    conferir("não trouxe o navegador para a frente", u.GetForegroundWindow() == na_frente)
 
     # De tanto perguntar, nada pode ir ficando para trás: a rotina de um dia faz isto milhares de vezes.
     contar = ctypes.WinDLL("user32").GetGuiResources

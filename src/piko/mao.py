@@ -20,12 +20,10 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import leitura
-from .direto import marca_das_janelas
+from . import direto, leitura
 from .teclado import na_frente, tecla_na
 
 VERSAO_MINIMA = (1, 4, 0)
-SEMPRE_FALTA = 20  # segundos
 LEMBRADAS = 30  # leituras de que ainda vale um endereço. Ninguém guarda uma tela por tanto tempo
 
 # Nenhuma chave de IA passa para o programa que mexe na tela.
@@ -92,7 +90,8 @@ def _partes(no: dict):
     """(endereço, quem é) de cada parte em que dá para mexer, na ordem da tela. O lugar vem por último."""
     if ref := no.get("ref_id"):
         lugar, codigo = no.get("bounds") or {}, (no.get("native_id") or {}).get("value")
-        yield ref, (no.get("role"), no.get("name") or "", codigo or "", tuple(lugar.values()))
+        lugar = tuple(lugar.get(lado) for lado in ("x", "y", "width", "height"))  # cada um conta numa ordem
+        yield ref, (no.get("role"), no.get("name") or "", codigo or "", lugar)
     for filho in no.get("children") or []:
         yield from _partes(filho)
 
@@ -110,8 +109,6 @@ class Mao:
     def __init__(self, programa: str | None = None, prazo: float = 40):
         self.programa = programa or achar_programa()
         self.prazo = prazo
-        self.abertas: tuple[tuple | None, list[dict]] = (None, [])  # (a marca de quando foi lida, a lista das janelas)
-        self.faltam: dict[int, float] = {}  # janela que o Windows mostra e a lista não traz -> desde quando
         self.lidas: dict[str, _Lida] = {}  # começo do endereço das partes -> a leitura de onde elas vieram
 
     def chamar(self, *argumentos: str, entrada: str | None = None, prazo: float | None = None):
@@ -157,20 +154,8 @@ class Mao:
         return tuple(int(p) for p in self.chamar("version")["version"].split("-")[0].split("."))
 
     def janelas(self) -> list[dict]:
-        """Cada ação pergunta por elas umas dez vezes. Se nenhuma abriu, fechou nem mudou, vale a lista de antes."""
-        marca, (era, lista) = marca_das_janelas(), self.abertas
-        if marca is None or marca != era:
-            lista = self.chamar("list-windows") or []
-            self.abertas = (marca if marca and self._completa(marca, lista) else None), lista
-        return [dict(j) for j in lista]
-
-    def _completa(self, marca: tuple, lista: list[dict]) -> bool:
-        """Falta na lista a janela que estava ocupada, ou acabando de abrir, e ela volta sem que mais nada mude. A que
-        falta há muito tempo é do próprio Windows, como a área de trabalho."""
-        tem, agora = {j["id"] for j in lista}, time.monotonic()
-        faltam = [h for h, _, titulo, lugar in marca[1] if titulo and not lugar[-1] and f"w-{h}" not in tem]
-        self.faltam = {h: self.faltam.get(h, agora) for h in faltam}
-        return all(agora - desde > SEMPRE_FALTA for desde in self.faltam.values())
+        abertas = direto.janelas()
+        return self.chamar("list-windows") or [] if abertas is None else abertas
 
     def arvore(self, janela_id: str, prazo_ms: int = 15000) -> dict:
         if dados := leitura.ler(janela_id):

@@ -1,8 +1,10 @@
-"""A nossa leitura da janela tem de sair igual à do agent-desktop, parte por parte, e bem mais rápida.
+"""O que o Piko pergunta direto ao Windows tem de sair igual ao que o agent-desktop conta, e bem mais rápido: a lista
+das janelas, e cada parte de dentro delas.
 
 Uso: python tests/e2e/leitura_windows.py CAMINHO_DO_NAVEGADOR
 """
 
+import csv
 import os
 import subprocess
 import sys
@@ -15,13 +17,15 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
-from piko import leitura  # noqa: E402
+from piko import direto, leitura  # noqa: E402
 from piko.mao import ErroMao, Mao  # noqa: E402
 from piko.tela import ler  # noqa: E402
 
 DITOS = ("role", "name", "value", "subrole", "role_description")
 ESTADOS = {"disabled", "secure", "offscreen", "focused", "checked", "indeterminate", "expanded", "collapsed"}
 ESTADOS |= {"selected", "readonly"}  # os que o Piko usa
+LADOS = ("x", "y", "width", "height")
+DA_JANELA = ("id", "title", "app_name", "pid", "bounds", "is_focused", "minimized")
 mao, programas, problemas = Mao(), [], []
 
 
@@ -32,7 +36,8 @@ def conferir(o_que, certo, detalhe=""):
 
 
 def achatar(no, fundo=0):
-    codigo, lugar = (no.get("native_id") or {}).get("value"), tuple((no.get("bounds") or {}).values())
+    codigo, lugar = (no.get("native_id") or {}).get("value"), no.get("bounds") or {}
+    lugar = tuple(lugar.get(lado) for lado in LADOS)
     estados = sorted(ESTADOS & set(no.get("states") or []))
     yield (fundo, *(no.get(d) or "" for d in DITOS), estados, codigo or "", bool(no.get("ref_id")), lugar)
     for filho in no.get("children") or []:
@@ -83,6 +88,37 @@ def comparar(nome, id_):
     print(f"  virou campos e botões em {preparo:.0f} ms: {len(pronta.campos)} campos, {len(pronta.botoes)} botões")
     conferir(f"{nome}: é mais rápida", levou < demorou, f"{levou:.0f} {demorou:.0f}")
     return pronta
+
+
+def janelas():
+    print("\n== as janelas abertas", flush=True)
+    for _ in range(5):  # uma pode abrir ou mudar entre as duas listas
+        nossa, levou = medido(direto.janelas)
+        dele, demorou = medido(lambda: mao.chamar("list-windows"))
+        a, b = ([tuple(j[k] for k in DA_JANELA) for j in lista] for lista in (nossa, dele))
+        if a == b:
+            break
+        time.sleep(1)
+    print(f"  {len(a)} janelas. Nossa: {levou:.1f} ms. Do agent-desktop: {demorou:.0f} ms", flush=True)
+    for x in (*(x for x in a if x not in b), "do agent-desktop:", *(x for x in b if x not in a)) if a != b else a:
+        print("   ", x, flush=True)
+    conferir("as duas listas são iguais", a == b)
+    conferir("a lista direta é mais rápida", levou < demorou, f"{levou:.0f} {demorou:.0f}")
+
+
+def programas_de_todos():
+    """O nome do programa decide em que o Piko não mexe. Tem de sair certo até do que não se deixa abrir."""
+    dito = subprocess.run(["tasklist", "/fo", "csv", "/nh"], check=True, capture_output=True, text=True).stdout
+    todos = [(linha[0], int(linha[1])) for linha in csv.reader(dito.splitlines()) if linha and linha[1] != "0"]
+    abrir = direto._k.OpenProcess
+    for jeito, como in (("abrindo cada um", abrir), ("pela lista de todos", lambda *_: None)):
+        direto._k.OpenProcess = como
+        try:
+            errados = [(n, direto._programa_de(p)) for n, p in todos if direto._programa_de(p) not in (n, "")]
+            vazios = sum(not direto._programa_de(p) for _, p in todos)
+        finally:
+            direto._k.OpenProcess = abrir
+        conferir(f"o nome dos {len(todos)} programas, {jeito}", not errados and vazios < 5, f"{errados} {vazios}")
 
 
 class H(BaseHTTPRequestHandler):
@@ -197,8 +233,11 @@ try:
     servidor = ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
     rodar(formulario)
+    rodar(janelas)
+    rodar(programas_de_todos)
     rodar(powershell, "antigo_windows.ps1", "Sistema Comercial")
     rodar(do_windows)
+    rodar(janelas)
     rodar(pagina, "/", "Piko Teste Web")
     rodar(pagina, "/listas", "Execução de Scripts")
     rodar(pagina, "/relatorio", "Piko Relatório")

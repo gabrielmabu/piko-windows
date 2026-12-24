@@ -1,3 +1,4 @@
+import threading
 import time
 
 import pytest
@@ -13,9 +14,11 @@ def tela_de_mentira_responde_na_hora(monkeypatch):
 @pytest.fixture
 def tempo_de_mentira(tela_de_mentira_responde_na_hora, monkeypatch):
     """Esperar só adianta o relógio: uma demora de dez segundos passa na hora, e as esperas valem por inteiro."""
-    de_verdade, dormido = time.monotonic, [0.0]
+    de_verdade, dormir_mesmo, este, dormido = time.monotonic, time.sleep, threading.get_ident(), [0.0]
 
     def dormir(segundos):
+        if threading.get_ident() != este:  # o que ficou rodando de outro teste adiantaria o relógio deste
+            return dormir_mesmo(segundos)
         dormido[0] += segundos
 
     monkeypatch.setattr(time, "sleep", dormir)

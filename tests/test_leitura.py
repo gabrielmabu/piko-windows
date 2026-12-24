@@ -1,6 +1,8 @@
 """A nossa leitura da janela sai no formato da do agent-desktop. Se as duas são mesmo iguais, quem diz é o teste no
 Windows, tests/e2e/leitura_windows.py."""
 
+import json
+
 import pytest
 
 from piko import leitura
@@ -126,7 +128,8 @@ def mao(monkeypatch):
         if argumentos[0] != "snapshot":
             return {}
         filhos = [no(papel, nome, x, f"@s9:e{i}", codigo) for i, (papel, nome, x, codigo) in enumerate(m.dele)]
-        return {"complete": True, "tree": no("window", "", 0, filhos=filhos)}
+        arvore = json.dumps(no("window", "", 0, filhos=filhos), sort_keys=True)  # os lados vêm em outra ordem
+        return {"complete": True, "tree": json.loads(arvore)}
 
     monkeypatch.setattr(leitura, "ler", ler)
     m.chamar = chamar

@@ -202,14 +202,17 @@ if NO_WINDOWS:
         _u.GetWindowThreadProcessId(janela, ctypes.byref(pid))
         return pid.value
 
-    def janela_da_frente() -> int:
-        """Processo do programa em uso. Aplicativo da loja da Microsoft fica dentro de uma moldura de outro processo."""
-        frente = _u.GetForegroundWindow()
-        moldura, dentro = _dono(frente), None
-        while dentro := _u.FindWindowExW(frente, dentro, "Windows.UI.Core.CoreWindow", None):
+    def _dono_de_verdade(janela) -> int:
+        """Aplicativo da loja da Microsoft fica dentro de uma moldura, que é de outro processo."""
+        moldura, dentro = _dono(janela), None
+        while dentro := _u.FindWindowExW(janela, dentro, "Windows.UI.Core.CoreWindow", None):
             if _dono(dentro) != moldura:
                 return _dono(dentro)
         return moldura
+
+    def janela_da_frente() -> int:
+        """Processo do programa em uso."""
+        return _dono_de_verdade(_u.GetForegroundWindow())
 
     def _parado_ha() -> tuple[int, int]:
         """(hora da última entrada, hora de agora), no relógio do Windows em milissegundos."""

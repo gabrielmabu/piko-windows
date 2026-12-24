@@ -98,7 +98,7 @@ def contar() -> None:
 
 for modulo, nomes in (
     (leitura, ("ler",)),
-    (direto, ("foto", "marca_das_janelas", "acionar", "apertar", "escrever", "escrito", "focar", "nomes_no_ponto")),
+    (direto, ("foto", "janelas", "acionar", "apertar", "escrever", "escrito", "focar", "nomes_no_ponto")),
 ):
     for nome in nomes:
         medir(modulo, nome)

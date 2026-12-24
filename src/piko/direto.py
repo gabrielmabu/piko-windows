@@ -7,7 +7,6 @@ ou False sem ter mexido em nada, e vale o caminho de sempre.
 
 from __future__ import annotations
 
-import os
 import queue
 import re
 import threading
@@ -82,25 +81,25 @@ if NO_WINDOWS:
     import ctypes
     from ctypes import wintypes
 
-    from .teclado import _classe, _perguntar, _pixels_reais, _texto_de
+    from .teclado import _classe, _dono_de_verdade, _perguntar, _pixels_reais, _texto_de
 
     _P, _I, _N, _D = ctypes.c_void_p, ctypes.c_int, wintypes.UINT, wintypes.DWORD
     # Cópias só deste módulo: o tipo dos argumentos de uma função vale para quem usa a mesma cópia.
-    _u, _g, _dwm = (ctypes.WinDLL(nome) for nome in ("user32", "gdi32", "dwmapi"))
+    _u, _g, _k, _dwm = (ctypes.WinDLL(nome) for nome in ("user32", "gdi32", "kernel32", "dwmapi"))
     _VISITA = ctypes.WINFUNCTYPE(wintypes.BOOL, _P, _P)
     for _dll, _nome, _volta, *_tipos in (
         (_u, "EnumWindows", _I, _VISITA, _P),
         (_u, "EnumChildWindows", _I, _P, _VISITA, _P),
+        (_u, "IsWindow", _I, _P),
         (_u, "IsWindowVisible", _I, _P),
         (_u, "IsWindowEnabled", _I, _P),
         (_u, "IsIconic", _I, _P),
-        (_u, "IsZoomed", _I, _P),
         (_u, "InternalGetWindowText", _I, _P, ctypes.c_wchar_p, _I),
-        (_u, "GetWindowThreadProcessId", _D, _P, _P),
         (_u, "GetForegroundWindow", _P),
         (_u, "GetWindowRect", _I, _P, _P),
         (_u, "GetWindow", _P, _P, _N),
         (_u, "GetAncestor", _P, _P, _N),
+        (_u, "GetDlgCtrlID", _I, _P),
         (_u, "GetWindowLongW", _I, _P, _I),
         (_u, "GetDpiForWindow", _N, _P),
         (_u, "MonitorFromWindow", _P, _P, _D),
@@ -114,6 +113,12 @@ if NO_WINDOWS:
         (_g, "GetDIBits", _I, _P, _P, _N, _N, _P, _P, _N),
         (_g, "DeleteObject", _I, _P),
         (_g, "DeleteDC", _I, _P),
+        (_k, "OpenProcess", _P, _D, _I, _D),
+        (_k, "QueryFullProcessImageNameW", _I, _P, _D, ctypes.c_wchar_p, _P),
+        (_k, "CreateToolhelp32Snapshot", _P, _D, _D),
+        (_k, "Process32FirstW", _I, _P, _P),
+        (_k, "Process32NextW", _I, _P, _P),
+        (_k, "CloseHandle", _I, _P),
         (_dwm, "DwmGetWindowAttribute", _I, _P, _D, _P, _D),
     ):
         getattr(_dll, _nome).restype = _volta
@@ -131,27 +136,60 @@ if NO_WINDOWS:
 
     # --- as janelas abertas ---
 
-    def marca_das_janelas() -> tuple | None:
-        """(a que está na frente, cada uma com número, processo, título e lugar). Muda quando uma abre, fecha, anda,
-        troca de título ou passa para a frente. As do próprio Piko não contam: o mascote anda o tempo todo."""
-        achadas, titulo, nosso = [], ctypes.create_unicode_buffer(300), os.getpid()
-        pid, some, r = _D(), _D(), wintypes.RECT()
+    class _Processo(ctypes.Structure):
+        _fields_ = [
+            ("tamanho", _D), ("usos", _D), ("pid", _D), ("pilha", ctypes.c_size_t), ("modulo", _D), ("fios", _D),
+            ("pai", _D), ("prioridade", wintypes.LONG), ("marcas", _D), ("arquivo", ctypes.c_wchar * 260),
+        ]  # fmt: skip
 
-        def visitar(h, _):
-            if _u.IsWindowVisible(h):
-                _u.GetWindowThreadProcessId(h, ctypes.byref(pid))
-                if pid.value != nosso:
-                    # Esta lê o título sem perguntar ao programa, que pode estar travado.
-                    _u.InternalGetWindowText(h, titulo, 300)
-                    _u.GetWindowRect(h, ctypes.byref(r))
-                    _dwm.DwmGetWindowAttribute(h, 14, ctypes.byref(some), 4)  # DWMWA_CLOAKED: em outra área de trabalho
-                    lugar = (r.left, r.top, r.right, r.bottom, _u.IsIconic(h), _u.IsZoomed(h), some.value)
-                    achadas.append((h, pid.value, titulo.value, lugar))
-            return True
+    def _programa_de(pid: int) -> str:
+        """O arquivo do programa, sem a pasta. É por ele que o Piko sabe em que não pode mexer."""
+        caminho, tamanho = ctypes.create_unicode_buffer(4000), _D(4000)
+        if aberto := _k.OpenProcess(0x1000, False, pid):  # PROCESS_QUERY_LIMITED_INFORMATION
+            foi = _k.QueryFullProcessImageNameW(aberto, 0, caminho, ctypes.byref(tamanho))
+            _k.CloseHandle(aberto)
+            if foi:
+                return caminho.value.rpartition("\\")[2]
+        # O de outro usuário não se deixa abrir, mas aparece na lista de todos.
+        todos, um = _k.CreateToolhelp32Snapshot(2, 0), _Processo(ctypes.sizeof(_Processo))
+        tem = _k.Process32FirstW(todos, ctypes.byref(um))
+        while tem and um.pid != pid:
+            tem = _k.Process32NextW(todos, ctypes.byref(um))
+        _k.CloseHandle(todos)
+        return um.arquivo if tem else ""
 
+    def janelas() -> list[dict] | None:
+        """As janelas abertas, da frente para trás, com o que o agent-desktop conta de cada uma. O Piko pergunta por
+        elas umas dez vezes a cada ação."""
+        todas, titulo, some, r = [], ctypes.create_unicode_buffer(512), _D(), wintypes.RECT()
+        _u.EnumWindows(_VISITA(lambda h, _: not todas.append(h)), None)
+        na_frente, achadas = _u.GetForegroundWindow(), []
         with _pixels_reais():
-            _u.EnumWindows(_VISITA(visitar), None)
-        return _u.GetForegroundWindow(), tuple(achadas)
+            for h in todas:
+                if not _u.IsWindowVisible(h) or _u.GetWindowLongW(h, -20) & 0x80:  # WS_EX_TOOLWINDOW: barra solta
+                    continue
+                some.value = 0
+                _dwm.DwmGetWindowAttribute(h, 14, ctypes.byref(some), 4)  # DWMWA_CLOAKED: em outra área de trabalho
+                tem_lugar = _u.GetWindowRect(h, ctypes.byref(r)) and r.right > r.left and r.bottom > r.top
+                if some.value or not tem_lugar or not (pid := _dono_de_verdade(h)):
+                    continue
+                # Esta lê o título sem perguntar ao programa, que pode estar travado.
+                tamanho = _u.InternalGetWindowText(h, titulo, 512)
+                lugar = zip(
+                    ("x", "y", "width", "height"), (r.left, r.top, r.right - r.left, r.bottom - r.top), strict=True
+                )
+                achadas.append(
+                    {
+                        "id": f"w-{h}",
+                        "title": titulo.value if tamanho else "",
+                        "app_name": _programa_de(pid),
+                        "pid": pid,
+                        "bounds": {lado: float(v) for lado, v in lugar},
+                        "is_focused": h == na_frente,
+                        "minimized": bool(_u.IsIconic(h)),
+                    }
+                )
+        return achadas
 
     # --- a foto ---
 
@@ -178,7 +216,7 @@ if NO_WINDOWS:
         from PIL import Image
 
         with _pixels_reais():
-            if _u.IsIconic(h) or _esticada(h):
+            if not _u.IsWindow(h) or _u.IsIconic(h) or _esticada(h):
                 return None
             if _perguntar(h, 0, prazo=500) < 0:  # a foto ficaria esperando por ele
                 return ()
@@ -254,11 +292,18 @@ if NO_WINDOWS:
         return texto.value if _perguntar(h, 0x000D, 200, ctypes.cast(texto, _P)) >= 0 else ""  # WM_GETTEXT
 
     def apertar(janela: str, x: float, y: float, nome: str) -> bool:
-        """Aperta o botão com esse nome nesse ponto, com a mensagem que ele mesmo entende. Não usa o mouse, não traz a
-        janela para a frente e vale para a que está atrás de outra. Falso se ali não há esse botão, e então nada foi
-        apertado."""
+        """Aperta o botão com esse nome nesse ponto, com a mensagem que ele mesmo entende. Não usa o mouse nem traz a
+        janela para a frente. Falso se ali não há esse botão, ou se ela está atrás de outra e o programa é dos que
+        perdem esse clique. Então nada foi apertado."""
         h = _alvo_do_mouse(janela, x, y)
-        if not h or not BOTAO.search(_classe(h)) or not _de_apertar(h) or not _mesmo_nome(_escrito_no_botao(h), nome):
+        classe = _classe(h) if h else ""
+        if not BOTAO.search(classe) or not _de_apertar(h) or not _mesmo_nome(_escrito_no_botao(h), nome):
+            return False
+        if do_windows(janela):  # o que o próprio botão manda a ela quando é apertado: WM_COMMAND com BN_CLICKED
+            return bool(_u.PostMessageW(_u.GetAncestor(h, 1), 0x0111, _u.GetDlgCtrlID(h) & 0xFFFF, h))
+        # O botão comum pega o cursor ao ser apertado. A janela de trás acorda com isso, devolve o cursor a quem o
+        # tinha, e o clique se perde.
+        if not classe.startswith("WindowsForms") and _u.GetForegroundWindow() != _numero(janela):
             return False
         return bool(_u.PostMessageW(h, 0x00F5, 0, 0))  # BM_CLICK
 
@@ -420,7 +465,7 @@ if NO_WINDOWS:
 
 else:
 
-    def marca_das_janelas() -> tuple | None:
+    def janelas() -> list[dict] | None:
         return None
 
     def foto(janela: str) -> tuple | None:
