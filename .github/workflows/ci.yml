@@ -51,9 +51,6 @@ jobs:
           # Sem a tela de boas-vindas do Edge, que tapa a página.
           New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force |
             New-ItemProperty -Name HideFirstRunExperience -Value 1 -PropertyType DWORD | Out-Null
-          # Nem os avisos do Windows no canto da tela: ficam por cima de tudo, até do botão em que se ia clicar.
-          New-Item -Path HKCU:\SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\PushNotifications -Force |
-            New-ItemProperty -Name NoToastApplicationNotification -Value 1 -PropertyType DWORD | Out-Null
           Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2
           python tests/e2e/escala_windows.py ${{ matrix.escala }}; if ($LASTEXITCODE) { exit 1 }
           Start-Sleep 2

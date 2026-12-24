@@ -251,6 +251,7 @@ def no_painel(botao):
         import win32gui
 
         por_cima = win32gui.GetClassName(raiz), win32gui.GetWindowText(raiz), win32gui.GetWindowRect(raiz)
+        por_cima += (teclado._dono(raiz),)
         print(f"  o painel está tapado em {p.x()}, {p.y()}, por", raiz, *por_cima, a.painel.geometry(), flush=True)
         print("  à vista:", *soltas(), sep="\n    ", flush=True)
         print("  avisos do Windows:", *avisos_do_windows(), sep="\n    ", flush=True)
