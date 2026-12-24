@@ -240,6 +240,34 @@ def test_ultimas_pula_o_que_sobrou_vazio_de_uma_tabela_que_encolheu(excel):
     assert x.ler("ultimas")["valores"] == []
 
 
+def test_fim_e_a_primeira_linha_livre(excel):
+    """A IA precisava ler a planilha só para saber onde colar."""
+    import excel_com
+
+    app, x = excel(*BASE)
+    assert x.no_fim("fim", 2) == x.no_fim(" Fim ", 1) == "A7" and x.no_fim("B2", 2) == "B2"
+    app.folha.valores[40, 3] = "outra lista, ao lado"
+    app.folha.valores[900, 1] = ""  # a área usada ainda vai até aqui
+    assert x.no_fim("fim", 2) == "A7" and x.no_fim("fim", 3) == "A41"
+    app.folha.valores = {(1, 1): "Nota", (1, 2): "Data"}
+    assert x.no_fim("fim", 2) == "A2"
+    app.folha.valores.clear()
+    assert x.no_fim("fim", 2) == "A1"
+
+    app.folha.valores = {(1, 1): "Rotina do dia", (4, 3): "Nota", (4, 4): "Data", (5, 3): 1.0, (5, 4): "22/12"}
+    tabela = excel_com.Tabela(app.folha, (4, 3, 8, 4))  # sobraram linhas vazias nela
+    app.folha.tabelas = [tabela]
+    assert x.no_fim("fim", 2) == "C6"
+    app.folha.valores[8, 4] = "24/12"
+    assert x.no_fim("fim", 2) == "C9" and x.no_fim("fim", 1) == "C6"
+    tabela.totais = True
+    with pytest.raises(ValueError, match="totais"):
+        x.no_fim("fim", 2)
+    app.folha.tabelas = [tabela, tabela]
+    with pytest.raises(ValueError, match="mais de uma tabela"):
+        x.no_fim("fim", 2)
+
+
 def test_acrescentar_faz_a_tabela_crescer_e_escrever_nao(excel):
     import excel_com
 

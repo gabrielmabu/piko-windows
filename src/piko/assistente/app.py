@@ -600,7 +600,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             f.liberar = self._liberar
             f.falar, f.mostrar_lugar, f.acompanhar = self._falar, self.mostrar_lugar, self.acompanhar
             f.conferir_aula, f.andou = self.conferir_aula, self.licao_andou.emit
-            f.contar, f.fez = self.relato.ferramenta, self.fez.emit
+            f.contar, f.fez, f.fazendo = self.relato.ferramenta, self.fez.emit, self.passo.emit
             self.ferramentas = f
         self.config.reler("liberados", "ver_tela")  # a pessoa pode ter tirado em outro Piko aberto
         self.ferramentas.liberados = set(self.config.liberados)

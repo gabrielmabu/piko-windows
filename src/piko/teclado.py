@@ -671,8 +671,13 @@ if NO_WINDOWS:
         for _ in range(5 if acao in ("abaixar", "aumentar") else 1):
             _mandar([(teclas[acao], 0, 0), (teclas[acao], 0, 2)])
 
-    TECLAS = {"tab": 0x09, "enter": 0x0D, "down": 0x28}
-    SHIFT = 0x10
+    TECLAS = {
+        "backspace": 0x08, "tab": 0x09, "enter": 0x0D, "esc": 0x1B, "escape": 0x1B, "end": 0x23, "home": 0x24,
+        "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "delete": 0x2E, "a": 0x41, "c": 0x43, "v": 0x56,
+    }  # fmt: skip
+    JUNTO = {"shift": 0x10, "ctrl": 0x11}
+    # Sem esta marca, o Windows as toma pelas do teclado numérico, e com o Num Lock ligado solta o Shift antes delas.
+    DE_ANDAR = {TECLAS[t] for t in ("end", "home", "left", "up", "right", "down", "delete")}
 
     def _escrever(texto: str) -> None:
         eventos = []
@@ -683,13 +688,23 @@ if NO_WINDOWS:
         _mandar(eventos)
 
     def _tecla(nome: str) -> None:
-        nome, com_shift = nome.removeprefix("shift+"), nome.startswith("shift+")
-        codigo = _u.MapVirtualKeyW(TECLAS[nome], 0)  # programa antigo lê o código físico, não o virtual
-        toque = [(TECLAS[nome], codigo, 0), (TECLAS[nome], codigo, 2)]
-        if com_shift:
-            fisico = _u.MapVirtualKeyW(SHIFT, 0)
-            toque = [(SHIFT, fisico, 0), *toque, (SHIFT, fisico, 2)]
-        _mandar(toque)
+        *junto, nome = nome.split("+")
+        codigos = [*(JUNTO[t] for t in junto), TECLAS[nome]]
+        # Programa antigo lê o código físico, não o virtual.
+        apertar = [(c, _u.MapVirtualKeyW(c, 0), int(c in DE_ANDAR)) for c in codigos]
+        _mandar([*apertar, *((c, fisico, marca | 2) for c, fisico, marca in reversed(apertar))])
+
+    def na_frente(janela: str) -> bool:
+        return _u.GetForegroundWindow() == int(janela.removeprefix("w-"))
+
+    def tecla_na(janela: str, combinacao: str) -> bool:
+        """Aperta, se é uma das teclas comuns e se essa janela é a da frente. Senão, falso, e nada foi apertado."""
+        *junto, nome = combinacao.split("+")
+        if nome not in TECLAS or not JUNTO.keys() >= set(junto) or not na_frente(janela):
+            return False
+        _tecla(combinacao)
+        time.sleep(0.03)
+        return True
 
 else:
 
@@ -756,6 +771,12 @@ else:
 
     def _tecla(nome: str) -> None:
         _x("key", {"tab": "Tab", "enter": "Return", "down": "Down", "shift+enter": "shift+Return"}[nome])
+
+    def na_frente(janela: str) -> bool:
+        return False
+
+    def tecla_na(janela: str, combinacao: str) -> bool:
+        return False
 
 
 def parada_ha() -> float:

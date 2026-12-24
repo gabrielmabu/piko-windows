@@ -190,16 +190,15 @@ class Excel:
         if limpo == "TUDO":
             return self.folha.UsedRange
         if limpo in ("ULTIMAS", "ÚLTIMAS"):
-            l1, c1, _, c2 = self._cantos(self.folha.UsedRange)
-            fim = self._fim()
+            l1, c1, l2, c2 = self._cantos(self.folha.UsedRange)
+            fim = self._fim(l1, c1, l2, c2)
             return self._bloco(max(l1, fim - ULTIMAS + 1), c1, fim, c2)
         if not re.fullmatch(r"[A-Z]{1,3}\d{1,7}(:[A-Z]{1,3}\d{1,7})?|[A-Z]{1,3}:[A-Z]{1,3}", limpo):
             raise ValueError(f"“{intervalo}” não é um intervalo como A1:C10")
         return self.folha.Range(limpo)
 
-    def _fim(self) -> int:
+    def _fim(self, l1: int, c1: int, l2: int, c2: int) -> int:
         """A última linha com algo escrito. A área usada continua grande depois que uma tabela encolhe."""
-        l1, c1, l2, c2 = self._cantos(self.folha.UsedRange)
         passo, maior = 100, max(100, MAX_COPIA // (c2 - c1 + 1))
         while l2 > l1:
             de = max(l1, l2 - passo + 1)
@@ -222,6 +221,25 @@ class Excel:
     def _a_partir_de(self, celula: str, linhas: int, colunas: int):
         linha, coluna, *_ = self._cantos(self._faixa(celula))
         return self._bloco(linha, coluna, linha + linhas - 1, coluna + colunas - 1)
+
+    @com_paciencia
+    def no_fim(self, celula: str, colunas: int) -> str:
+        """“fim” vira a primeira célula livre embaixo dos dados da aba, ou da tabela, se há uma. Só conta o que está
+        nestas colunas: outra lista, ao lado, pode ir mais longe. Qualquer outra célula fica como está."""
+        if normalizar(celula) != "fim":
+            return celula
+        tabelas = self.folha.ListObjects
+        if tabelas.Count > 1:
+            raise ValueError("há mais de uma tabela nesta aba, e não sei o fim de qual. Diga a célula")
+        tabela = tabelas(1) if tabelas.Count else None
+        if tabela and tabela.ShowTotals:
+            raise ValueError("a tabela desta aba termina numa linha de totais. Diga a célula")
+        l1, c1, l2, c2 = self._cantos(tabela.Range if tabela else self.folha.UsedRange)
+        c2 = min(c2, c1 + colunas - 1)
+        fim = self._fim(l1, c1, l2, c2)
+        vazia = fim == l1 and all(v in (None, "") for v in _tabela(self._bloco(l1, c1, l1, c2).Value)[0])
+        livre = fim if vazia else fim + 1
+        return _endereco(self._bloco(livre, c1, livre, c1))
 
     @com_paciencia
     def ler(self, intervalo: str) -> dict:

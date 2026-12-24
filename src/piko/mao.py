@@ -16,6 +16,9 @@ import sys
 import time
 from pathlib import Path
 
+from .direto import marca_das_janelas
+from .teclado import na_frente, tecla_na
+
 VERSAO_MINIMA = (1, 4, 0)
 
 # Nenhuma chave de IA passa para o programa que mexe na tela.
@@ -82,6 +85,7 @@ class Mao:
     def __init__(self, programa: str | None = None, prazo: float = 40):
         self.programa = programa or achar_programa()
         self.prazo = prazo
+        self.abertas: tuple[tuple | None, list[dict]] = (None, [])  # (a marca de quando foi lida, a lista das janelas)
 
     def chamar(self, *argumentos: str, entrada: str | None = None, prazo: float | None = None):
         """Roda um comando e devolve o campo `data` da resposta."""
@@ -126,7 +130,12 @@ class Mao:
         return tuple(int(p) for p in self.chamar("version")["version"].split("-")[0].split("."))
 
     def janelas(self) -> list[dict]:
-        return self.chamar("list-windows") or []
+        """Cada ação pergunta por elas umas dez vezes. Se nenhuma abriu, fechou nem mudou, vale a lista de antes."""
+        marca, (era, lista) = marca_das_janelas(), self.abertas
+        if marca is None or marca != era:
+            lista = self.chamar("list-windows") or []
+            self.abertas = marca, lista
+        return [dict(j) for j in lista]
 
     def arvore(self, janela_id: str, prazo_ms: int = 15000) -> dict:
         return self.chamar(
@@ -194,9 +203,13 @@ class Mao:
         """Aperta um atalho naquela janela. Se outra tomar a frente, o agent-desktop recusa."""
         if trazer:
             self.trazer_para_frente(janela_id)
+        if tecla_na(janela_id, combinacao):
+            return {}
         return self.chamar("--headed", "press", combinacao, "--window-id", janela_id)
 
     def trazer_para_frente(self, janela_id: str) -> dict:
+        if na_frente(janela_id):
+            return {}
         return self.chamar("--headed", "focus-window", "--window-id", janela_id)
 
     # --- mouse, janelas e área de transferência ---

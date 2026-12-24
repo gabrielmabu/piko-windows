@@ -67,6 +67,7 @@ jobs:
           Testar 'lote-direto' @('tests/e2e/lote.py', 'direto')
           Testar 'lote-teclado' @('tests/e2e/lote.py', 'teclado')
           Testar 'geral' @('tests/e2e/geral_windows.py')
+          Testar 'direto' @('tests/e2e/direto_windows.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')
           Testar 'arquivos' @('tests/e2e/arquivos_windows.py')
           Testar 'grade' @('tests/e2e/grade.py')
           Testar 'mascote' @('tests/e2e/mascote_windows.py')

@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import direto
 from .mao import Mao
 
 LADO_MAIOR = 1366
@@ -21,6 +22,7 @@ EM_VOLTA = (48, 24)  # quanto olhar para cada lado do ponto, em pixels da imagem
 DO_BOTAO = (110, 36)  # até onde vai o botão clicado. Ele se destaca na hora, e isso ainda não é a tela respondendo
 TOM = 32  # diferença de tom que conta. Um botão que clareia quando o mouse passa muda menos do que isso
 PONTOS = 60  # pixels diferentes que já são mudança. O cursor de texto piscando tem uns 40
+MUITOS = 150  # o mesmo, na foto do tamanho da tela, que não é reduzida
 UM_RELOGIO = 150  # quadros de 8 pixels. Um relógio grande muda uns 60. Uma tabela que acabou de carregar, mais de 200
 
 
@@ -32,9 +34,17 @@ class Foto:
     largura: float  # tamanho na tela
     altura: float
     escala: float  # pixels da imagem por pixel da tela
-    jpeg: str  # base64
+    jpeg: str = ""  # base64
     moldura: tuple[float, ...] = ()  # a janela na hora da foto: x, y, largura e altura
     imagem: object = field(default=None, compare=False, repr=False)  # a mesma do jpeg, para comparar com a seguinte
+
+    def em_jpeg(self) -> str:
+        """Como vai para a IA. Só é feito quando vai mesmo: para comparar uma foto com outra, não precisa."""
+        if self.jpeg or self.imagem is None:
+            return self.jpeg
+        saida = io.BytesIO()
+        self.imagem.save(saida, "JPEG", quality=82)
+        return base64.b64encode(saida.getvalue()).decode()
 
     def na_tela(self, x: float, y: float) -> tuple[float, float]:
         return self.x + x / self.escala, self.y + y / self.escala
@@ -72,9 +82,17 @@ def onde_ficou(janela: dict, tamanho: tuple[int, int]) -> dict:
 
 
 def da_janela(mao: Mao, janela: dict):
-    """(a imagem, o lugar dela na tela)."""
-    imagem = _tirar(lambda caminho: mao.foto(janela["id"], caminho))
-    return imagem, onde_ficou(janela, imagem.size)
+    """(a imagem, o lugar dela na tela). Direto do Windows, em 0,04 segundo. O agent-desktop leva 0,25, e fica de
+    reserva para a janela que não se deixa fotografar assim."""
+    from PIL import ImageDraw
+
+    if not (tirada := direto.foto(janela["id"])):
+        imagem = _tirar(lambda caminho: mao.foto(janela["id"], caminho))
+        tirada = imagem, onde_ficou(janela, imagem.size)
+    # O risco que o Windows põe em volta da janela só sai numa delas, e pareceria que a tela mudou.
+    imagem = tirada[0]
+    ImageDraw.Draw(imagem).rectangle((0, 0, imagem.width - 1, imagem.height - 1), outline="gray")
+    return tirada
 
 
 def fotografar(mao: Mao, janela: dict | None) -> Foto:
@@ -87,8 +105,6 @@ def fotografar(mao: Mao, janela: dict | None) -> Foto:
     reduz = min(1.0, LADO_MAIOR / max(imagem.size))
     if reduz < 1:
         imagem = imagem.resize((round(imagem.width * reduz), round(imagem.height * reduz)), Image.LANCZOS)
-    saida = io.BytesIO()
-    imagem.save(saida, "JPEG", quality=82)
     return Foto(
         janela["id"] if janela else "",
         origem["x"],
@@ -96,10 +112,38 @@ def fotografar(mao: Mao, janela: dict | None) -> Foto:
         origem["width"],
         origem["height"],
         imagem.width / origem["width"],
-        base64.b64encode(saida.getvalue()).decode(),
-        tuple(janela["bounds"][k] for k in ("x", "y", "width", "height")) if janela else (),
-        imagem,
+        moldura=tuple(janela["bounds"][k] for k in ("x", "y", "width", "height")) if janela else (),
+        imagem=imagem,
     )
+
+
+def quanto_mudou(antes, agora, menos=()) -> int:
+    """Entre duas fotos da janela no tamanho da tela: 0, nada; 1, pouco, como um número ou um relógio; 2, bastante.
+
+    `menos`: (esquerda, topo, direita, base) dos lugares em que mudar já era esperado."""
+    from PIL import ImageChops
+
+    if antes.size != agora.size:
+        return 2
+    diferenca = ImageChops.difference(antes, agora)
+    for lugar in menos:
+        diferenca.paste((0, 0, 0), tuple(map(round, lugar)))
+    if not (area := diferenca.getbbox()):
+        return 0
+    diferenca = diferenca.crop(area)
+    if _so_o_cursor(diferenca):
+        return 0
+    return 2 if sum(diferenca.convert("L").histogram()[TOM:]) > MUITOS else 1
+
+
+def _so_o_cursor(diferenca) -> bool:
+    """O que mudou foi só o cursor de escrever, que pisca? Ele é um risco em pé, da altura da linha e igual de cima a
+    baixo. Um “1” que apareceu no fim de um número também é fino, mas tem a pontinha."""
+    largura, altura = diferenca.size
+    if largura > 3 or altura < 13:
+        return False
+    meio = diferenca.crop((0, 1, largura, altura - 1))  # com a tela em 125%, as pontas saem mais claras
+    return meio.tobytes() == meio.crop((0, 0, largura, 1)).tobytes() * meio.height
 
 
 def _quadros(antes: Foto | None, agora: Foto | None):

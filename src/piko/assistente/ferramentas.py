@@ -15,12 +15,13 @@ import re
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import NamedTuple
 
-from .. import atalhos, avisos, letras
+from .. import atalhos, avisos, direto, letras
 from ..arquivos import ArquivoRecusado
 from ..cerebro import Item, SemIA, conferir_valor, ligar_colunas
 from ..diario import Diario
@@ -45,20 +46,25 @@ from ..teclado import (
 )
 from ..tela import SEM_NOME, Botao, Caixa, Campo, Tela, TelaMudou, limpar_rotulo
 from ..texto import contem, na_janela, normalizar, numeros
-from . import combinados, ensino, mesa, pastas, receitas, relato
+from ..visao import quanto_mudou
+from . import combinados, ensino, mesa, pastas, receitas, relato, varios
 from .combinados import CELULAS, LINHAS, Sempre
 from .ensino import Ensino
 from .mesa import (
+    CALMA,
     CONTAM_TUDO,
+    ENTRE_FOTOS,
     NADA_MUDOU,
     NAVEGADORES,
     TECLAS_COM_LICENCA,
     TECLAS_F,
     Coberto,
+    ComATela,
     Mesa,
     celula_do_cursor,
 )
 from .pastas import Pastas
+from .varios import Varios
 
 # Só navegação. O resto pede licença para a janela, e o que grava ou envia pede sempre.
 LIVRES = {
@@ -76,6 +82,11 @@ COMANDOS = {"cmd", "powershell", "prompt", "terminal", "regedit", "registro", "r
 MAX_TEXTO = 9000
 MAX_OPCOES = 24  # de uma lista. Com o cadastro inteiro de clientes, a lista custaria mais do que a tela
 PACIENCIA = 2.5  # segundos à espera de a tela responder a um clique e parar de mudar
+UM_INSTANTE = 0.4  # segundos. O que a pessoa digita ou clica costuma aparecer nesse tempo
+SEM_PARAR = 1.5  # segundos mudando sem parar, como num vídeo: daí em diante, quem diz se acabou é a leitura
+DEMORADA = 0.3  # segundos. A leitura que passa disso é guardada com uma foto, e vale enquanto a janela não mudar
+CHEGANDO = 8  # segundos depois de uma ação em que o que falta numa página ainda pode estar chegando
+DEMOROU = "o programa demorou a responder ao clique. Olhe a tela antes de repetir"
 RELOGIO = re.compile(
     r"\b\d{1,2}(?::\d\d){1,2}\b|\b\d+ ?(?:s|seg|segundos?|min|minutos?)\b"
 )  # a hora, o tempo da sessão
@@ -105,6 +116,7 @@ _FAIXA = (
     "“selecao” para o que está selecionado"
 )
 _ABA = "nome da aba, ou vazio para a que está aberta"
+_ONDE = "primeira célula, como A500, ou fim para a primeira linha livre embaixo dos dados"
 
 ESQUEMAS = [
     _ferramenta("listar_janelas", "Lista as janelas abertas e os perfis salvos. A lista já vem em cada pedido."),
@@ -128,7 +140,7 @@ ESQUEMAS = [
         janela=_texto("id da janela"),
         campos={
             "type": "array",
-            "items": _objeto(campo=_texto("id do campo, como c1"), valor=_texto("o que escrever")),
+            "items": _objeto(campo=_texto("id do campo, como c1, ou o nome dele"), valor=_texto("o que escrever")),
         },
     ),
     _ferramenta(
@@ -173,7 +185,7 @@ ESQUEMAS = [
     _ferramenta(
         "excel_escrever",
         "Escreve valores ou fórmulas em inglês (=SUM(A1:A9)) na planilha aberta no Excel. Não salva o arquivo.",
-        celula=_texto("primeira célula, como B2"),
+        celula=_texto(_ONDE),
         linhas=_TABELA,
         aba=_texto(_ABA),
     ),
@@ -191,7 +203,7 @@ ESQUEMAS = [
         aba=_texto("aba de onde copiar"),
         intervalo=_texto("intervalo como A2:X701"),
         para_aba=_texto("aba onde colar"),
-        celula=_texto("primeira célula do destino, como A500"),
+        celula=_texto(_ONDE),
     ),
     _ferramenta(
         "excel_trazer",
@@ -199,7 +211,7 @@ ESQUEMAS = [
         "os títulos. Para muitos dados, use esta, e não excel_escrever.",
         planilha=_texto("id devolvido por ver_planilha, como p1"),
         aba=_texto(_ABA),
-        celula=_texto("primeira célula do destino, como A500"),
+        celula=_texto(_ONDE),
     ),
     _ferramenta(
         "excel_apagar_linhas",
@@ -280,10 +292,14 @@ ESTRITAS = {
 for _e in ESQUEMAS:
     if _e["name"] in ESTRITAS:
         _e["strict"] = True
+# Só para o aplicativo do Claude. A IA que conversa dentro do Piko já manda várias ferramentas de uma vez.
+ESQUEMA_DE_VARIOS = varios.esquema(_objeto, _texto)
 ACEITAM = {e["name"]: set(e["input_schema"]["properties"]) for e in ESQUEMAS}
 NOMES = set(ACEITAM)
 # Só o que mostra coisa de fora. A resposta de preencher repetiria o número que a própria IA inventou.
 LEITURAS = {n for n in NOMES if n.startswith(("ler_", "ver_", "resumir_", "excel_ler", "planilha_de"))}
+# Antes de agir, estas comparam a tela com a que a IA viu. As outras confiam em onde está o cursor.
+CONFEREM = {"clicar", "preencher", "clicar_em", "rolar", "arrastar"}
 PRAZO_DO_EXCEL = 40  # segundos esperando. Passou disso, a IA pergunta de novo: quem chama não espera minutos
 PRAZO_DO_DISCO = 15  # segundos até a data do arquivo mudar depois de salvo. Numa pasta da rede, ela pode atrasar
 
@@ -343,6 +359,14 @@ def _recusadas(planilha: Excel) -> dict:
     return {"aviso": f"virou texto, porque só aceito conta e função comum em inglês: {planilha.recusadas[:5]}"}
 
 
+class Guardada(NamedTuple):
+    """Uma leitura, e a foto tirada logo antes dela. Com a janela igualzinha à foto, ler de novo daria no mesmo."""
+
+    tela: Tela
+    imagem: object
+    onde: dict
+
+
 @dataclass
 class Lancamento:
     """O que a IA fez numa tela de cadastro, para conferir antes de gravar."""
@@ -356,7 +380,9 @@ class Lancamento:
     cobrada: bool = False  # a IA já soube que esqueceu algo que a pessoa falou
 
 
-class Ferramentas(Mesa, Pastas, Ensino):
+class Ferramentas(Mesa, Pastas, Ensino, Varios):
+    aceitam = ACEITAM
+
     def __init__(
         self,
         mao: Mao,
@@ -371,6 +397,10 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.nomes_lidos: dict[tuple, dict[tuple, str]] = {}  # por tela, o nome desenhado do campo de cada lugar
         self.vazias: set[tuple] = set()  # páginas que não contam nada, mesmo esperando
         self.telas: dict[str, Tela] = {}
+        self.guardadas: dict[str, Guardada] = {}
+        self.custo: dict[str, float] = {}  # janela -> segundos da última leitura
+        self.sem_efeito: set[tuple[str, str]] = set()  # (janela, botão) em que o clique sem o mouse não mudou nada
+        self.agiu_em: dict[str, float] = {}  # janela -> quando foi a última ação nela
         self.planilhas: dict[str, Planilha] = {}
         self.excel = Excel
         self.no_excel: tuple[str, float, Future] | None = None  # o que o Excel está fazendo: nome, começo e resultado
@@ -383,6 +413,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         letras.aquecer()
         self.contar: Callable[[str, str, str, bool], None] = lambda nome, onde, saida, erro: None
         self.fez: Callable[[str, str], None] = lambda acao, problema: None  # para a lista na tela
+        self.fazendo: Callable[[str], None] = lambda nome: None  # o passo de agora, quando a IA mandou vários
         self.escolhidas: dict[str, str] = {}  # campo -> a opção que foi clicada na lista de um site
         self.falta_perguntar = ""  # a gravação parou por falta disto, e a IA ainda não perguntou
         self.agiu: set[str] = set()  # o que deu certo neste pedido, para a IA não dizer que fez o que não fez
@@ -471,6 +502,8 @@ class Ferramentas(Mesa, Pastas, Ensino):
 
     def usar(self, nome: str, dados: dict) -> tuple[str, bool]:
         """Devolve (resposta em JSON, deu erro?). Uma imagem, se houver, fica em `self.imagem`."""
+        if nome == ESQUEMA_DE_VARIOS["name"]:
+            return self.encadear(dados)
         tela = self.telas.get(str(dados.get("janela", "")))
         onde = relato.descrever(dados, tela)
         saida, erro = self._usar(nome, dados)
@@ -500,7 +533,13 @@ class Ferramentas(Mesa, Pastas, Ensino):
                 raise NaoDeu(f"não existe a ferramenta {nome}")
             # Só o que está no esquema: há argumentos de uso interno, e um deles dispensa o cartão.
             dados = {k: v for k, v in dados.items() if k in ACEITAM[nome]}
-            feito = getattr(self, f"_{nome}")(**dados)
+            fazer = getattr(self, f"_{nome}")
+            try:
+                feito = fazer(**dados)
+            except PessoaNoComando as erro:
+                if erro.no_meio or nome not in CONFEREM:
+                    raise
+                feito = fazer(**dados)  # nada tinha sido feito, ela já parou, e a tela é conferida de novo
             saida = json.dumps(feito, ensure_ascii=False)
             if nome in LEITURAS:
                 self.conhecidos |= numeros(saida)
@@ -520,7 +559,9 @@ class Ferramentas(Mesa, Pastas, Ensino):
             ArquivoRecusado,
             DocumentoIlegivel,
         ) as erro:
-            return json.dumps({"erro": str(erro), **getattr(erro, "lida", {})}, ensure_ascii=False), True
+            lida = getattr(erro, "lida", {})
+            self._ver_nomes(lida)
+            return json.dumps({"erro": str(erro), **lida}, ensure_ascii=False), True
         except (TypeError, KeyError, ValueError, OSError) as erro:
             return json.dumps({"erro": f"não deu certo: {erro}"}, ensure_ascii=False), True
         except Exception as erro:  # um tropeço numa ferramenta não derruba o pedido inteiro
@@ -559,6 +600,8 @@ class Ferramentas(Mesa, Pastas, Ensino):
         """`de_novo` relê também a imagem, no programa que desenha os textos. Sem isso, vale a última leitura dela."""
         j = self._janela(id_)
         self.donos[id_] = j.get("pid")
+        foto = direto.foto(id_) if self.custo.get(id_, DEMORADA) >= DEMORADA else None
+        comecou = time.monotonic()
         perfil = self._perfil_da(j["title"])
         lida = ler_janela(
             self.mao,
@@ -568,7 +611,39 @@ class Ferramentas(Mesa, Pastas, Ensino):
         )
         tela = _numerar(self._com_grades(self._com_opcoes(self._com_nomes_de_antes(j, lida))))
         self.telas[self._apelido(id_)] = tela
+        self.custo[id_] = time.monotonic() - comecou
+        self._guardar(id_, tela, foto if self.custo[id_] >= DEMORADA else None)
         return tela
+
+    def _guardar(self, id_: str, tela: Tela, foto: tuple | None) -> None:
+        self.guardadas.pop(id_, None)
+        if foto:
+            self.guardadas[id_] = Guardada(tela, *foto)
+            while len(self.guardadas) > 4:  # cada foto ocupa uns 6 MB
+                del self.guardadas[next(iter(self.guardadas))]
+
+    def _ler_se_mudou(self, id_: str, serve: Callable[[Tela], bool] = lambda tela: True, de_novo: bool = False) -> Tela:
+        """Ler uma página leva meio segundo, e a “Salvar como”, dois. Se a janela está igualzinha à última leitura, e
+        ela `serve`, vale essa: conferir pela foto leva 0,05."""
+        antes, j = self.guardadas.get(id_), self._janela(id_)
+        if antes and antes.tela.titulo == j["title"] and serve(antes.tela) and self._mudou_desde(antes, id_) == 0:
+            self.telas[self._apelido(id_)] = antes.tela
+            return antes.tela
+        return self._ler(id_, de_novo)
+
+    def _ainda_como_lida(self, id_: str) -> bool:
+        """Se mudou bastante enquanto eu lia, a leitura pode ter saído pela metade."""
+        antes = self.guardadas.get(id_)
+        return not antes or self._mudou_desde(antes, id_) < 2
+
+    @staticmethod
+    def _mudou_desde(antes: Guardada, id_: str, menos: Sequence[Caixa] = ()) -> int:
+        """Quanto a janela mudou desde essa leitura, como em quanto_mudou. Sem foto para comparar, mudou."""
+        agora = direto.foto(id_)
+        if not agora or agora[1] != antes.onde:
+            return 2
+        x, y = antes.onde["x"], antes.onde["y"]
+        return quanto_mudou(antes.imagem, agora[0], [(c.x - x, c.y - y, c.direita - x, c.base - y) for c in menos])
 
     # --- o que é só desenho ---
 
@@ -864,11 +939,14 @@ class Ferramentas(Mesa, Pastas, Ensino):
         j = self._janela(self._real(janela))
         if j.get("minimized"):
             raise NaoDeu("a janela está minimizada. Use organizar_janela com restaurar")
-        saida = self._descrever(self._ler_quando_montar(j), procurar)
+        return self._contar_tela(j, self._ler_quando_montar(j), procurar)
+
+    def _contar_tela(self, j: dict, tela: Tela, procurar: str = "") -> dict:
+        """O que a IA fica sabendo de uma tela que acabou de ser lida."""
+        saida = self._descrever(tela, procurar)
         if j["id"] in self.pendentes:
             self.pendentes[j["id"]] = (self.pendentes[j["id"]][0], True)
         self.vez.terminei()  # a IA está vendo a tela de agora
-        tela = self.telas[janela]
         if coisas := self.aprendido(j, tela.titulo):
             saida["aprendido"] = coisas
         self._anotar_leitura(self._lugar(j, tela), (*tela.textos, *tela.celulas, *(c.valor for c in tela.campos)))
@@ -896,14 +974,15 @@ class Ferramentas(Mesa, Pastas, Ensino):
         return tela
 
     def _preencher(self, janela: str, campos: list) -> dict:
+        vista = self.telas.get(janela)
         self._nada_por_cima(self._real(janela))
-        tela = self._utilizavel(self._tela_atual(janela))
+        tela = self._utilizavel(self._tela_para(janela, [str(c["campo"]).strip() for c in campos]))
         perfil, j = self._perfil_da(tela.titulo), self._janela(tela.janela)
         por_id = {c.id: c for c in tela.campos if not c.travado}
         itens, recusados, trocas = [], [], []
         for pedido in campos:
             campo = por_id.get(str(pedido["campo"]).strip().lower())
-            if not campo:  # a IA disse o nome dele em vez do id
+            if not campo:
                 nome = normalizar(str(pedido["campo"]))
                 com_esse = [c for c in por_id.values() if nome and normalizar(c.rotulo) == nome]
                 campo = com_esse[0] if len(com_esse) == 1 else None
@@ -918,7 +997,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
             except ValorInvalido as erro:
                 recusados.append(f"{campo.rotulo or campo.id}: {erro}")
         if recusados:
-            raise NaoDeu("não escrevi nada. " + "; ".join(recusados))
+            raise self._veja("não escrevi nada. " + "; ".join(recusados), tela, vista)
         self.avisar("Preenchendo " + ", ".join(i.campo.rotulo or i.campo.id for i in itens))
         if itens and itens[0].campo.caixa:
             c = itens[0].campo.caixa
@@ -938,7 +1017,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
                 depois = self._ler(tela.janela)
                 resultados = conferir(tela, depois, itens, erros)
         else:
-            depois, resultados = preencher(self.mao, tela, itens, perfil, lambda: self._ler(tela.janela))
+            depois, resultados = preencher(self.mao, tela, itens, perfil, lambda: self._reler(tela, itens))
         self.telas[janela] = depois
         if self.pedido:  # pelo aplicativo do Claude, o Piko não sabe o que a pessoa escreveu
             antes = {c.rotulo: c.valor.strip() for c in tela.campos if c.rotulo and not c.travado}
@@ -961,6 +1040,24 @@ class Ferramentas(Mesa, Pastas, Ensino):
             **({"o_programa_preencheu": sozinhos} if sozinhos else {}),
             **({"troquei": trocas} if trocas else {}),
         }
+
+    def _reler(self, tela: Tela, itens: list[Item]) -> Tela:
+        """Depois de escrever. Ler a “Salvar como” leva dois segundos: se nela só mudou o campo escrito, basta ele dizer
+        com que texto ficou."""
+        antes, campos = self.guardadas.get(tela.janela), [i.campo for i in itens]
+        if antes and antes.tela is tela and direto.do_windows(tela.janela) and all(c.caixa for c in campos):
+            time.sleep(0.1)  # para ele se desenhar
+            ficou = {c.id: self._dito_pelo_campo(tela, c) for c in campos}
+            if None not in ficou.values() and not self._mudou_desde(antes, tela.janela, [c.caixa for c in campos]):
+                nova = replace(tela, campos=tuple(replace(c, valor=ficou.get(c.id, c.valor)) for c in tela.campos))
+                self._guardar(tela.janela, nova, direto.foto(tela.janela))
+                return nova
+        return self._ler(tela.janela)
+
+    @staticmethod
+    def _dito_pelo_campo(tela: Tela, campo: Campo) -> str | None:
+        c = campo.caixa
+        return direto.escrito(tela.janela, c.x + c.largura / 2, c.meio) if c else None
 
     @staticmethod
     def _so_digitando(tela: Tela, itens: list[Item]) -> bool:
@@ -1002,7 +1099,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
 
     def _na_mao_um(self, j: dict, campo: Campo, item: Item, pagina: bool) -> None:
         if campo.tipo in ("marcar", "opcao"):
-            if campo.valor != item.valor:
+            if campo.valor != item.valor and not (pagina and self._marcar_na_pagina(j, campo)):
                 self.mao.clicar(campo.ref)
             return
         if campo.tipo == "lista":
@@ -1013,13 +1110,29 @@ class Ferramentas(Mesa, Pastas, Ensino):
             except ErroMao:
                 if not pagina:
                     # Com o foco na lista fechada, digitar o nome já escolhe. Sem Enter, que gravaria a tela.
-                    self.mao.focar(campo.ref)
+                    self._focar_campo(j, campo, pagina)
                     digitar(item.valor, j["pid"])
                     time.sleep(0.2)
                     return
             if self._escolher_na_lista(j, campo, item):
                 return
         self._teclar(j, campo, item.valor, "" if pagina else "tab")
+
+    @staticmethod
+    def _marcar_na_pagina(j: dict, campo: Campo) -> bool:
+        """Falso se nada foi mandado. Se foi e a página não respondeu, quem diz como ficou é a leitura de depois."""
+        c = campo.caixa
+        try:
+            return bool(c) and direto.acionar(j["id"], c.x + c.largura / 2, c.meio, campo.rotulo)
+        except direto.SemResposta:
+            return True
+
+    def _focar_campo(self, j: dict, campo: Campo, pagina: bool) -> None:
+        """Põe o cursor no campo. Num site, o agent-desktop leva mais de meio segundo nisso."""
+        c = campo.caixa
+        onde = (j["id"], c.x + c.largura / 2, c.meio) if pagina and c else None
+        if not onde or not direto.focar(*onde, campo.rotulo, (c.x, c.y, c.largura, c.altura)):
+            self.mao.focar(campo.ref)
 
     def _ficou(self, j: dict, campo: Campo, valor: str) -> bool:
         achado = self._mesmo_campo(self._ler(j["id"]), campo)
@@ -1073,7 +1186,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
 
     def _abrir_lista(self, j: dict, campo: Campo) -> tuple[Botao, ...]:
         """Abre com um clique na caixa, como a pessoa. Se ela não estiver à vista, pelo teclado."""
-        tela = self._ler(j["id"])
+        tela = self._ler_se_mudou(j["id"])
         antes = set() if campo.aberto else {o.ref for o in tela.abertas}
 
         def novas() -> tuple[Botao, ...]:
@@ -1086,7 +1199,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
             if jeito == "clique":
                 self._clique(j, campo.caixa.x + min(campo.caixa.largura / 2, 60), campo.caixa.meio)
             else:
-                self.mao.focar(campo.ref)
+                self._focar_campo(j, campo, tela.pagina)
                 self.mao.teclas("down", j["id"], trazer=False)
             limite = time.monotonic() + 1.5
             while time.monotonic() < limite:
@@ -1098,7 +1211,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
     def _teclar(self, j: dict, campo: Campo, valor: str, sair: str) -> None:
         """Como uma pessoa: entra no campo, troca o que há nele digitando e sai. É ao sair do campo que o programa
         instalado busca o cliente e calcula. Num site, sair fica com quem chamou."""
-        self.mao.focar(campo.ref)
+        self._focar_campo(j, campo, pagina=not sair)
         for seleciona in ("home", "shift+end") if sair else ("ctrl+a",):  # campo antigo não conhece Ctrl+A
             self.mao.teclas(seleciona, j["id"], trazer=False)
         if valor:
@@ -1113,16 +1226,36 @@ class Ferramentas(Mesa, Pastas, Ensino):
         achados = [c for c in tela.campos if c.tipo == campo.tipo and normalizar(c.rotulo) == normalizar(campo.rotulo)]
         return achados[0] if campo.rotulo and len(achados) == 1 else None
 
+    def _tela_para(self, janela: str, campos: list[str]) -> Tela:
+        """Quem é chamado pelo nome não se confunde com outro, mesmo que a IA não tenha lido a tela. Já c3 é só um
+        lugar numa lista: tem de ser a que ela viu."""
+        if not campos or any(re.fullmatch(r"[cC]\d+", c) for c in campos):
+            return self._tela_atual(janela)
+
+        def tem(tela: Tela) -> bool:
+            nomes = [normalizar(c.rotulo) for c in tela.campos if not c.travado]
+            return all(nomes.count(normalizar(c)) == 1 for c in campos)
+
+        return self._ler_ate(self._janela(self._real(janela)), tem)
+
     def _tela_atual(self, janela: str) -> Tela:
-        """Relê antes de agir: o campo c3 de agora tem de ser o mesmo c3 que a IA viu."""
+        """Confere antes de agir: o campo c3 de agora tem de ser o mesmo c3 que a IA viu."""
         real = self._real(janela)
         vista = self.telas.get(janela)
+        atual = self._ler_se_mudou(real)
         if not vista:
-            raise NaoDeu("leia a tela antes")
-        atual = self._ler(real)
+            raise self._veja("não mexi: você ainda não tinha lido esta tela", atual)
         if [(c.tipo, c.rotulo) for c in atual.campos] != [(c.tipo, c.rotulo) for c in vista.campos]:
-            raise NaoDeu("a tela mudou desde a última leitura. Leia de novo")
+            raise self._veja("não mexi: a tela mudou desde a última leitura", atual, vista)
         return atual
+
+    def _veja(self, motivo: str, tela: Tela, vista: Tela | None = None) -> NaoDeu:
+        """O erro já leva a tela de agora, porque a IA ia gastar uma volta só para pedir. A não ser que ela seja igual à
+        última que a IA viu."""
+        if vista and _conteudo(vista) == _conteudo(tela):
+            return NaoDeu(motivo)
+        lida = self._contar_sem_pedir(self._janela(tela.janela), tela)
+        return ComATela(f"{motivo}. A tela vai aqui como está agora", {"tela": lida})
 
     def _pedir_para_gravar(self, j: dict, titulo: str, fiz: str, meio: bool = False) -> None:
         """O cartão de quem grava por tecla ou por um ponto da tela, com as mesmas conferências do botão com nome."""
@@ -1148,10 +1281,18 @@ class Ferramentas(Mesa, Pastas, Ensino):
             decisao = self.autorizar(titulo, self._resumo(j["id"], tela), "corrigir")
         if not decisao:
             raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
-        nova = self._ler(j["id"])
+        nova = self._depois_do_cartao(j["id"])
         if [(c.rotulo, c.valor) for c in nova.campos] != [(c.rotulo, c.valor) for c in tela.campos]:
             raise NaoDeu(f"os campos mudaram depois da autorização, então não {fiz}. Leia a tela")
         return nova
+
+    def _depois_do_cartao(self, id_: str) -> Tela:
+        """A tela relida, para o clique não gravar o que ela não aprovou. Só numa janela de pergunta do Windows, em que
+        está tudo à vista, basta a foto ser a mesma e cada campo dizer que tem o mesmo texto."""
+        if not direto.do_windows(id_):
+            return self._ler(id_)
+        mesmo = lambda c, tela: self._dito_pelo_campo(tela, c) in (None, c.valor)  # noqa: E731
+        return self._ler_se_mudou(id_, lambda tela: all(mesmo(c, tela) for c in tela.campos if c.tipo == "texto"))
 
     def _conferir_lancamento(
         self, id_: str, tela: Tela, fiz: str, faltou: set[str], meio: bool = False
@@ -1266,9 +1407,9 @@ class Ferramentas(Mesa, Pastas, Ensino):
         return bool(palavras & set(normalizar(self.falado).split()) or numeros(valor) & numeros(self.falado))
 
     def _clicar(self, janela: str, botao: str, so_abre: bool = False, pede: bool = False) -> dict:
-        j = self._janela(self._real(janela))
+        j, vista = self._janela(self._real(janela)), self.telas.get(janela)
         self._nada_por_cima(j["id"])
-        tela = self._ler(j["id"])
+        tela = self._ler_com(j, botao)
         # O que a pessoa mostrou com esse nome vale mais do que um botão que por acaso se chama assim.
         ensinado = self._achar_ensinado(j, tela, botao, exato=True)
         alvo = None if ensinado else tela.botao(botao)
@@ -1292,9 +1433,10 @@ class Ferramentas(Mesa, Pastas, Ensino):
         if not alvo and TECLA.fullmatch(botao.strip().lower()):
             raise NaoDeu(f"“{botao}” é uma tecla, e não um botão. Use apertar_teclas")
         if not isinstance(alvo, Botao) or alvo.travado:
-            motivo = f"há {iguais} iguais. Use olhar e clicar_em" if iguais > 1 else "leia a tela de novo"
-            motivo += ", ou use pedir_para_mostrar"
-            raise NaoDeu(f"não há um único botão ativo chamado “{botao}”: {motivo}")
+            motivo = f"não há um único botão ativo chamado “{botao}”"
+            if iguais > 1:
+                raise NaoDeu(f"{motivo}: há {iguais} iguais. Use olhar e clicar_em, ou pedir_para_mostrar")
+            raise self._veja(f"{motivo}. Procure o nome certo na leitura, ou use pedir_para_mostrar", tela, vista)
         if (pede or self._grava(alvo.rotulo)) and not so_abre:
             titulo = f"Clicar em “{alvo.rotulo}” em {tela.titulo}?"
             nova = self._autorizar_gravar(j, tela, titulo, f"cliquei em {alvo.rotulo}")
@@ -1308,32 +1450,67 @@ class Ferramentas(Mesa, Pastas, Ensino):
         if self.devagar:
             time.sleep(0.6)
         ids = {k["id"] for k in self.mao.janelas()}
-        aviso = {}
-        centro = self._centro(j, alvo)
-        # Em programa instalado no Windows vai o mouse de verdade: um botão que abre “Tem certeza?” trava o clique
-        # por acessibilidade até a pergunta fechar, e a tela inteira demora a responder.
-        clicou = alvo.papel == "option"
-        if clicou:
-            self.vez.esperar()
-            self._clicar_na_opcao(j, alvo)
-        elif NO_WINDOWS and centro and not tela.pagina:
-            with contextlib.suppress(Coberto):  # se algo tapa o botão, vai por acessibilidade
-                self._clique_no_botao(j, *centro)
-                clicou = True
-        if not clicou:
-            try:
-                self.mao.clicar(alvo.ref)
-            except ErroMao as erro:
-                if erro.codigo == "TIMEOUT":
-                    aviso = {"aviso": "o programa demorou a responder ao clique. Olhe a tela antes de repetir"}
-                elif erro.pode_repetir and centro:
-                    self._clique_no_botao(j, *centro)  # nada tinha sido enviado, então pode repetir
-                else:
-                    raise
+        aviso = {} if self._apertar(j, tela, alvo) else {"aviso": DEMOROU}
         self.vez.terminei()
         if self._grava(alvo.rotulo):
             self.pendentes.pop(j["id"], None)
-        return {**self._depois(janela, set(tela.textos), ids, tela, clicou=True, botao=alvo.rotulo), **aviso}
+        saida = self._depois(janela, set(tela.textos), ids, tela, clicou=True, botao=alvo.rotulo)
+        if saida.get("aviso") == NADA_MUDOU:
+            self.sem_efeito.add((j["id"], alvo.rotulo))
+        return {**saida, **aviso}
+
+    def _ler_com(self, j: dict, nome: str) -> Tela:
+        """A tela que tem esse botão, campo ou texto."""
+
+        def tem(tela: Tela) -> bool:
+            if any(normalizar(b.rotulo) == normalizar(nome) for b in (*tela.botoes, *tela.abas, *tela.abertas)):
+                return True
+            return bool(tela.campo_a_vista(nome) or tela.onde_esta_escrito(nome) or self._achar_ensinado(j, tela, nome))
+
+        return self._ler_ate(j, tem)
+
+    def _ler_ate(self, j: dict, tem: Callable[[Tela], bool]) -> Tela:
+        """Logo depois de uma ação, o que falta na página ainda pode estar chegando. Fora disso, não espera."""
+        limite = self.agiu_em.get(j["id"], 0.0) + CHEGANDO
+        while not tem(tela := self._ler_se_mudou(j["id"], tem)) and tela.pagina and time.monotonic() < limite:
+            time.sleep(0.25)
+        return tela
+
+    def _apertar(self, j: dict, tela: Tela, alvo: Botao) -> bool:
+        """Clica no botão, de preferência sem usar o mouse nem trazer a janela para a frente: a pessoa pode estar em
+        outra. Se da outra vez isso não mudou nada, vai o mouse. Falso se o programa demorou a responder."""
+        centro = self._centro(j, alvo)
+        if alvo.papel == "option":
+            self.vez.esperar()
+            self._clicar_na_opcao(j, alvo)
+            return True
+        try:
+            if centro and (j["id"], alvo.rotulo) in self.sem_efeito:
+                with contextlib.suppress(Coberto):  # se algo tapa o botão, vai por acessibilidade
+                    self._clique_no_botao(j, *centro)
+                    return True
+            elif centro and tela.pagina and direto.acionar(j["id"], *centro, alvo.rotulo):
+                return True
+            elif centro and not tela.pagina and NO_WINDOWS:
+                # Por acessibilidade, um botão que abre “Tem certeza?” trava o clique até a pergunta fechar, e a tela
+                # inteira demora a responder.
+                if j.get("is_focused"):
+                    self.vez.esperar()
+                if direto.apertar(j["id"], *centro, alvo.rotulo):
+                    return True
+                with contextlib.suppress(Coberto):
+                    self._clique_no_botao(j, *centro)
+                    return True
+            self.mao.clicar(alvo.ref)
+        except direto.SemResposta:
+            return False
+        except ErroMao as erro:
+            if erro.codigo == "TIMEOUT":
+                return False
+            if not erro.pode_repetir or not centro:
+                raise
+            self._clique_no_botao(j, *centro)  # nada tinha sido enviado, então pode repetir
+        return True
 
     def _clicar_no_escrito(self, j: dict, tela: Tela, onde: Caixa, nome: str, pede: bool) -> dict:
         """Botão que é só desenho: o texto foi lido da imagem, e o clique vai pelo mouse."""
@@ -1403,24 +1580,30 @@ class Ferramentas(Mesa, Pastas, Ensino):
 
         `clicou`: espera a tela responder e parar de mudar. Um site leva um instante, e quem lê cedo demais vê a tela
         de antes: a IA escolheria o próximo clique pelo que já não está lá. `botao`: o que foi clicado."""
-        time.sleep(0.4)
+        real, agora = self._real(janela), time.monotonic()
+        self.agiu_em[real], limite = agora, agora + UM_INSTANTE + PACIENCIA
+        desenha = bool(tela_antes and tela_antes.desenhados)
+        parou = self._assentar(real, ids, limite if clicou and tela_antes else 0)
         abertas = self.mao.janelas()
-        novas = self._novas(abertas, ids)
+        novas, ultima = self._novas(abertas, ids), tela_antes
         lida = self._ler_a_nova(janela, novas)
-        if self._real(janela) not in {j["id"] for j in abertas}:
+        if real not in {j["id"] for j in abertas}:
             return {"feito": True, "janela_fechou": True, "janelas_novas": novas, **lida}
-        limite, ultima = time.monotonic() + PACIENCIA, tela_antes
+        if lida and bloqueada(real):  # “Salvar como”, “Confirma?”: o que interessa agora está nela
+            return {"feito": True, "janelas_novas": novas, **lida}
         try:
-            tela = self._ler(self._real(janela), de_novo=bool(tela_antes and tela_antes.desenhados))
+            tela = self._ler(real, desenha)
             for _ in range(5):
-                if not clicou or not tela_antes or novas or not _falta_mudar(tela_antes, ultima, tela, botao):
+                if not clicou or not tela_antes or novas or time.monotonic() > limite or bloqueada(real):
                     break
-                if time.monotonic() > limite or bloqueada(self._real(janela)):
+                if parou and not _parada(tela_antes, tela, botao) and self._ainda_como_lida(real):
                     break
-                time.sleep(0.4)
+                if not parou and not _falta_mudar(tela_antes, ultima, tela, botao):
+                    break
+                parou = self._assentar(real, ids, limite)
                 novas = self._novas(self.mao.janelas(), ids)
                 lida, ultima = self._ler_a_nova(janela, novas), tela
-                tela = self._ler(self._real(janela), de_novo=bool(tela_antes.desenhados))
+                tela = self._ler_se_mudou(real, de_novo=desenha)
         except (NaoDeu, ErroMao):  # a ação já valeu. Dizer que deu erro faria a IA repetir
             if self._real(janela) not in {j["id"] for j in self.mao.janelas()}:
                 return {"feito": True, "janela_fechou": True, "janelas_novas": novas, **lida}
@@ -1451,6 +1634,32 @@ class Ferramentas(Mesa, Pastas, Ensino):
             saida["aviso"] = NADA_MUDOU
         return saida
 
+    def _assentar(self, id_: str, ids: set[str], limite: float) -> bool:
+        """Espera a janela mudar e parar de mudar, por fotos: ler a página para saber disso levaria meio segundo a cada
+        vez. Volta antes se ela fechar ou abrir outra. Verdadeiro se ela mudou e parou."""
+        antes = self.guardadas.get(id_)
+        if not antes or not limite:  # a leitura dela é rápida, ou não há o que esperar
+            time.sleep(UM_INSTANTE)
+            return False
+        vista, desde, mudou_em = antes.imagem, 0.0, 0.0  # a última diferente, quando começou a mudar e a última vez
+        while (agora := time.monotonic()) < limite and not self.parou():
+            if mudou_em and agora - mudou_em >= CALMA:
+                return True
+            if desde and agora - desde >= SEM_PARAR:
+                return False
+            time.sleep(ENTRE_FOTOS)
+            abertas = self.mao.janelas()
+            if id_ not in {j["id"] for j in abertas} or self._novas(abertas, ids) or bloqueada(id_):
+                return False
+            if not (tirada := direto.foto(id_)):  # ocupada com o clique
+                continue
+            quanto = quanto_mudou(vista, tirada[0])
+            if quanto and not desde:
+                desde = mudou_em = time.monotonic()
+            if quanto > 1:
+                vista, mudou_em = tirada[0], time.monotonic()
+        return False
+
     def _novas(self, abertas: list[dict], ids: set[str]) -> list[dict]:
         novas = [j for j in abertas if j["id"] not in ids and j.get("title") and not self._nossa(j)]
         return [{"id": self._apelido(j["id"]), "titulo": j["title"]} for j in novas]
@@ -1463,16 +1672,33 @@ class Ferramentas(Mesa, Pastas, Ensino):
             j, dela, tras = self._janela(self._real(novas[0]["id"])), self.telas.get(janela), self._real(janela)
             if not self._abriu({"id": tras, "pid": self.donos.get(tras)}, j):
                 return {}
-            # De um site, só o que o navegador abre, como “Salvar como”. Outra página pode ser de outro dono.
-            if dela and dela.pagina and self._ler(j["id"]).pagina:
+            self._esperar_montar(j["id"])
+            de_site = bool(dela and dela.pagina)
+            tela = self._ler(j["id"], de_novo=True) if de_site else self._ler_quando_montar(j)
+            if de_site and tela.pagina:  # só o que o navegador abre, como “Salvar como”. Outra página tem outro dono
                 return {}
-            lida = self._ler_tela(novas[0]["id"])
+            return {"janela_nova": self._contar_sem_pedir(j, tela)}
         except (NaoDeu, ErroMao):
             return {}
+
+    def _contar_sem_pedir(self, j: dict, tela: Tela) -> dict:
+        """A tela que a IA ia gastar uma volta pedindo para ler."""
+        lida = self._contar_tela(j, tela)
         # Um número que a IA inventou e o programa repete na pergunta continua sendo palpite dela.
         palpites = {n for feito in self.lancamentos.values() for v in feito.palpites.values() for n in numeros(v)}
         self.conhecidos |= numeros(json.dumps(lida, ensure_ascii=False)) - palpites
-        return {"janela_nova": lida}
+        return lida
+
+    @staticmethod
+    def _esperar_montar(id_: str) -> None:
+        """A janela que acabou de abrir ainda está se desenhando. Lida cedo demais, faltariam os botões."""
+        vista, desde = direto.foto(id_), time.monotonic()
+        limite = desde + 2
+        while vista is not None and time.monotonic() < limite and time.monotonic() - desde < 0.25:
+            time.sleep(0.08)
+            agora = direto.foto(id_)
+            if not agora or not vista or quanto_mudou(vista[0], agora[0]) > 1:
+                vista, desde = agora, time.monotonic()
 
     def _perguntar(self, texto: str) -> str:
         return "s" if self.autorizar(texto.replace("[s/N]", "").replace("[s/n, Enter pula]", "").strip(), []) else ""
@@ -1606,6 +1832,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self._excel_livre()
         origem, destino = self.excel().na_aba(aba), self.excel().na_aba(para_aba)
         linhas, colunas = origem.tamanho(intervalo)
+        celula = destino.no_fim(celula, colunas)
         # Pelo nome: se a pessoa trocar de aba enquanto o cartão está aberto, continua sendo esta.
         de, para, caminho = origem.folha.Name, destino.folha.Name, destino.caminho()
 
@@ -1636,7 +1863,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
             raise NaoDeu("o arquivo é grande demais para colar de uma vez")
         linhas = [[como_texto(linha.get(c)) for c in dados.colunas] for linha in dados.linhas]
         destino = self.excel().na_aba(aba)
-        para, caminho = destino.folha.Name, destino.caminho()
+        para, caminho, celula = destino.folha.Name, destino.caminho(), destino.no_fim(celula, len(dados.colunas))
         self._pode_trocar(destino, celula, len(linhas), len(dados.colunas), [("De", f"arquivo {planilha}")])
 
         def fazer(aberta: Excel) -> dict:
@@ -1705,7 +1932,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
             raise NaoDeu("não há nada para escrever")
         planilha = self.excel().na_aba(aba)
         quantas, colunas = len(linhas), max(len(x) for x in linhas)
-        poucas = quantas * colunas <= CELULAS
+        poucas, celula = quantas * colunas <= CELULAS, planilha.no_fim(celula, colunas)
 
         def sempre() -> Sempre:
             fora = self._fora_do_fim(planilha, celula, quantas, colunas) if poucas else f"são mais de {CELULAS} células"

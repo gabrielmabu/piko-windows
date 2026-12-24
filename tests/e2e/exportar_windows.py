@@ -21,6 +21,7 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
+from piko import direto  # noqa: E402
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
 from piko.mao import Mao  # noqa: E402
 from piko.teclado import bloqueada, dona  # noqa: E402
@@ -64,7 +65,25 @@ else:
     opcoes += ["--start-maximized"]
 f = Ferramentas(Mao(), autorizar, avisar=lambda t: print("  aviso:", t))
 f.pode_ver = lambda: True
-abertos = []
+abertos, diretos, com_o_mouse = [], [], []
+
+
+def anotar(dono, nome, onde):
+    """Guarda em `onde` o que foi pedido por ali, para saber se foi mesmo sem usar o mouse."""
+    fazer = getattr(dono, nome)
+
+    def com_nota(*dados, **resto):
+        volta = fazer(*dados, **resto)
+        if volta is not False:
+            onde.append((nome, dados[-1]))
+        return volta
+
+    setattr(dono, nome, com_nota)
+
+
+for direta in ("apertar", "acionar", "escrever"):
+    anotar(direto, direta, diretos)
+anotar(f.mao, "clicar_no_ponto", com_o_mouse)
 
 
 def usar(nome, **dados):
@@ -125,6 +144,13 @@ def foto(nome):
         Path(os.environ["FOTOS"], f"exportar-{nome}.jpg").write_bytes(base64.b64decode(f.imagem))
 
 
+def sem_mouse(*esperados):
+    print("  direto:", diretos, "pelo mouse:", len(com_o_mouse), flush=True)
+    conferir(f"foi sem usar o mouse: {', '.join(d for _, d in esperados)}", diretos == [*esperados] and not com_o_mouse)
+    diretos.clear()
+    com_o_mouse.clear()
+
+
 def salvar_com_o_nome(dialogo, campos, nome):
     por_dentro(dialogo)
     print("  campos:", campos, "botões:", [b.rotulo for b in f.telas[dialogo].botoes][:40], flush=True)
@@ -134,7 +160,11 @@ def salvar_com_o_nome(dialogo, campos, nome):
     r = usar("preencher", janela=dialogo, campos=[{"campo": campo["id"], "valor": nome}])
     conferir("trocou o nome", all(c["conferido"] for c in r.get("campos") or [{"conferido": False}]))
     salvar = next(b.rotulo for b in f.telas[dialogo].botoes if b.rotulo in ("Save", "Salvar"))
-    return usar("clicar", janela=dialogo, botao=salvar)
+    com_o_mouse.clear()
+    diretos[:] = [d for d in diretos if d[0] == "escrever"]
+    r = usar("clicar", janela=dialogo, botao=salvar)
+    sem_mouse(("escrever", nome), ("apertar", salvar))
+    return r
 
 
 def nome_que_ja_existe(dialogo, campos, nome):
@@ -146,6 +176,7 @@ def nome_que_ja_existe(dialogo, campos, nome):
         nao = next((b.rotulo for b in f.telas[pergunta].botoes if b.rotulo in ("No", "Não")), "")
         conferir("dá para responder que não", bool(nao))
         usar("clicar", janela=pergunta, botao=nao)
+        sem_mouse(("apertar", nao))
 
 
 def conferir_cartoes(licencas):
@@ -167,6 +198,7 @@ def do_programa():
     j = next(k["id"] for k in abertas if k["titulo"] == "Vendas do dia")
     usar("ler_tela", janela=j, procurar="")
     r = usar("clicar", janela=j, botao="Exportar")
+    sem_mouse(("apertar", "Exportar"))
     if "janela_nova" not in r:
         time.sleep(2)  # a IA pensa, e o “Salvar como” abre nesse meio-tempo
         r = usar("esperar", segundos=10)
@@ -188,6 +220,28 @@ def do_programa():
             "não trocou o que já existia", (pasta / "vendas 001.csv").read_text(encoding="utf-8") == "cliente;valor"
         )
         conferir_cartoes(2)  # este programa roda no PowerShell, e janela de terminal pergunta sempre: a do “não” também
+        saida.unlink(missing_ok=True)
+        numa_volta_so(j, de_novo["conteudo_da_tela"]["campos"], saida)
+
+
+def numa_volta_so(j, campos, saida):
+    """O mesmo, com a IA mandando tudo de uma vez, sem ter visto o “Salvar como”."""
+    print("\n== numa volta só", flush=True)
+    cartoes.clear()
+    campo = next(c["nome"] for c in campos if re.search("file name|nome", c["nome"], re.I))
+    salvar = "Save" if campo == "File name" else "Salvar"
+    passos = [
+        {"ferramenta": "clicar", "dados": {"janela": j, "botao": "Exportar"}},
+        {"ferramenta": "preencher", "dados": {"janela": "nova", "campos": [{"campo": campo, "valor": "Numa volta"}]}},
+        {"ferramenta": "clicar", "dados": {"janela": "nova", "botao": salvar}},
+    ]
+    r = usar("fazer_varios", passos=passos)
+    conferir("fez os três passos", r.get("feitos") == 3)
+    esperar(saida.exists)
+    salvo = json.loads(saida.read_text(encoding="utf-8")) if saida.exists() else {}
+    conferir("salvou com o nome pedido", salvo == {"nome": "Numa volta.csv"})
+    conferir("e o cartão de salvar abriu", any(c.startswith(f"Clicar em “{salvar}”") for c in cartoes))
+    sem_mouse(("apertar", "Exportar"), ("escrever", "Numa volta"), ("apertar", salvar))
 
 
 def exportar(demora):

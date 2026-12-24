@@ -425,8 +425,10 @@ class Tabela(Objeto):
         ("SourceType", membro(LER, retorno=NUMERO)),
         ("QueryTable", membro(LER, retorno=OBJETO)),
         ("TableObject", membro(LER, retorno=OBJETO)),
+        ("ShowTotals", membro(LER, retorno=11)),
         ("Resize", membro(CHAMAR, OBJ, retorno=NADA)),
     )
+    totais = False
 
     def __init__(self, folha, cantos, tipo=1):
         self.folha, self.cantos, self.tipo, self.vezes = folha, cantos, tipo, 0
@@ -436,6 +438,9 @@ class Tabela(Objeto):
 
     def ler_SourceType(self):
         return self.tipo
+
+    def ler_ShowTotals(self):
+        return self.totais
 
     def ler_QueryTable(self):
         if self.tipo == 1:

@@ -4,6 +4,17 @@ O Piko para celular tem as novidades dele em [outro repositório](https://github
 
 ## 0.4.7
 
+- **Exportar, dar o nome e salvar num pedido só,** pelo aplicativo do Claude. Cada passo era uma ida e volta até o Claude,
+  de alguns segundos. Agora ele manda a sequência inteira, e o Piko espera a janela abrir e o arquivo baixar. As
+  conferências e os cartões são os mesmos, e ele para no primeiro passo que não sair certo.
+- **Clica sem usar o mouse nem trazer a janela para a frente,** em sites no Chrome e no Edge e nos botões comuns do
+  Windows. Você pode continuar em outra janela. Onde isso não vale, vai o mouse, como antes.
+- **"Salvar como" ficou rápido e não se confunde.** O nome vai direto para o campo certo, sem ler a janela de novo a cada
+  passo. Às vezes ele parava ali, dizendo que havia dois campos iguais.
+- **Espera só o que a tela leva para mudar.** Ele acompanha por fotos, e lê uma vez, quando ela para. Antes esperava um
+  tempo fixo, e podia ler a página pela metade.
+- **O que ele não achou já volta com a tela de agora,** e o Claude acerta na tentativa seguinte sem pedir outra leitura.
+- **Cola no fim da lista do Excel sem precisar procurar onde ela acaba.** O cartão mostra a célula exata.
 - **A janela Executar do Windows pede o cartão com o comando,** como um terminal. Ela é do Explorador de Arquivos, e um
   "sempre" dado às pastas valia também para ela.
 - **Mais terminais reconhecidos,** como o PowerShell ISE, o Git Bash, o WSL e o PuTTY. Neles, o que vai ser digitado sempre

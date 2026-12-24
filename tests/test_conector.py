@@ -61,6 +61,9 @@ def test_pedido_desconhecido_responde_e_aviso_nao():
     assert not usadas and len(respostas) == 1 and respostas[0]["error"]["code"] == -32601
     ferramentas = conversar({"id": 2, "method": "tools/list"})[1][0]["result"]["tools"]
     assert {"excel_achar", "excel_copiar", "excel_salvar"} <= {f["name"] for f in ferramentas}
+    assert ferramentas[0]["name"] == "fazer_varios" and "passos" in ferramentas[0]["inputSchema"]["properties"]
+    inicio = conversar({"id": 3, "method": "initialize"})[1][0]["result"]
+    assert "fazer_varios" in inicio["instructions"]
 
 
 def test_cartao_demorado_nao_estoura_o_prazo_do_claude():

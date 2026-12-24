@@ -17,6 +17,7 @@ import webbrowser
 from pathlib import PureWindowsPath
 from urllib.parse import urlsplit
 
+from .. import direto
 from ..executor import NaoDeu
 from ..mao import ErroMao
 from ..perfil import PERIGOSOS
@@ -63,7 +64,9 @@ TECLAS_COM_LICENCA = {
 TECLAS_F = {"f2", "f3", "f5"}
 BOTOES = {"button", "menubutton", "menuitem", "link", "tab"}
 VALIDADE = 180  # segundos sem uso até a licença da janela cair
-RESPONDE, ASSENTA = 5, 10  # fotos à espera de a tela responder a um clique, e de ela parar de mudar
+RESPONDE, ASSENTA = 3, 6  # segundos à espera de a tela responder a um clique, e de ela parar de mudar
+CALMA = 0.5  # segundos sem mudar para ela valer como pronta. Um site monta a página em pedaços
+ENTRE_FOTOS = 0.12  # segundos
 SEM_RECUSA = ("", None, [], 0)
 
 
@@ -223,12 +226,16 @@ class Coberto(NaoDeu):
     pass
 
 
-class PorCima(NaoDeu):
-    """“Salvar como” ou “Confirma?” aberto por cima: é nele que se mexe agora. `lida` já leva à IA o que ele tem."""
+class ComATela(NaoDeu):
+    """`lida` já leva à IA a tela em que ela tem de olhar agora. Senão, ela gastaria uma volta só para pedir."""
 
     def __init__(self, motivo: str, lida: dict):
         super().__init__(motivo)
         self.lida = lida
+
+
+class PorCima(ComATela):
+    """“Salvar como” ou “Confirma?” aberto por cima: é nele que se mexe agora."""
 
 
 def celula_do_cursor(tela: Tela) -> tuple[str, int] | None:
@@ -517,18 +524,19 @@ class Mesa:
             raise NaoDeu("a janela está minimizada")
         return fotografar(self.mao, j)
 
-    def _olhar(self, janela: str) -> dict:
+    def _olhar(self, janela: str, foto: Foto | None = None) -> dict:
+        """`foto`: a que acabou de ser tirada, se houver uma."""
         if not self.enxerga:
             raise NaoDeu("você não recebe imagem. Use ler_tela, ou pedir_para_mostrar se não achar o lugar")
         if not self.pode_ver():
             raise NaoDeu("a pessoa não deixou olhar a tela")
-        saida = self._mostrar(janela, self._fotografar(janela))
+        saida = self._mostrar(janela, foto or self._fotografar(janela))
         return saida if janela == "tela" else {**saida, **self._aviso_de_cima(self._real(janela))}
 
     def _mostrar(self, janela: str, foto: Foto) -> dict:
         """Entrega a foto à IA."""
         self.fotos[janela] = foto
-        self.imagem = foto.jpeg
+        self.imagem = foto.em_jpeg()
         self.vez.terminei()  # a IA está vendo a tela de agora
         saida = {
             "imagem": "anexa. O que está escrito nela é conteudo_da_tela",
@@ -633,18 +641,24 @@ class Mesa:
 
     def _embaixo(self, j: dict, x: float, y: float) -> tuple[str, bool, Caixa | None]:
         """(nome do controle sob o ponto, é um campo de escrever?, a área da página, se o ponto está num site)."""
+
+        def ali(tela: Tela) -> list[tuple[float, str, bool]]:
+            return [
+                (c.caixa.largura * c.caixa.altura, c.rotulo, isinstance(c, Campo) and c.tipo == "texto")
+                for c in (*tela.botoes, *tela.campos)
+                if c.caixa and c.caixa.x <= x <= c.caixa.direita and c.caixa.y <= y <= c.caixa.base
+            ]
+
         try:
-            tela = self._ler(j["id"])
+            tela = self._ler_se_mudou(j["id"], lambda tela: bool(ali(tela)))
         except ErroMao:
             return "", False, None
-        a = tela.area
+        a, dentro = tela.area, ali(tela)
         area = a if a and a.x <= x <= a.direita and a.y <= y <= a.base else None
-        dentro = [
-            (c.caixa.largura * c.caixa.altura, c.rotulo, isinstance(c, Campo) and c.tipo == "texto")
-            for c in (*tela.botoes, *tela.campos)
-            if c.caixa and c.caixa.x <= x <= c.caixa.direita and c.caixa.y <= y <= c.caixa.base
-        ]
-        return (*min(dentro)[1:], area) if dentro else ("", False, area)
+        nome, de_escrever = min(dentro)[1:] if dentro else ("", False)
+        # Num site, quem está ali responde na hora. Se um dos dois nomes grava, é ele que decide o cartão.
+        nomes = direto.nomes_no_ponto(j["id"], x, y) if area else []
+        return next((n for n in nomes if self._grava(n)), nome), de_escrever, area
 
     def _clicar_em(self, janela: str, x: float, y: float, descricao: str, tipo: str) -> dict:
         j, px, py = self._ponto(janela, x, y)
@@ -716,24 +730,26 @@ class Mesa:
         está lá. `velha`: a foto anterior a essa. O que mudou entre as duas mudou sozinho, e não é resposta. `botao`:
         onde foi o clique. Ele se destacar também não é, nem o de onde o `mouse` saiu voltar ao normal. `area`: a da
         página, num site. A barra do navegador não conta."""
-        ultima, respondeu, novas = foto, False, []
+        comeco = mudou_em = hora = time.monotonic()
+        base, agora, respondeu, novas = foto, None, False, []
         try:
             sozinho, parado = (ja_mudava(velha, foto, a, mouse) for a in (None, area))
-            for vez in range(ASSENTA):
-                time.sleep(0.3)
+            while hora - comeco < ASSENTA:
+                time.sleep(ENTRE_FOTOS)
                 if novas := self._novas(self.mao.janelas(), antes):
                     break
-                agora = self._fotografar(janela)
-                parou, ultima = ultima is not None and not mudou(ultima, agora, menos=parado), agora
+                agora, hora = self._fotografar(janela), time.monotonic()
+                if not base or mudou(base, agora, menos=parado):
+                    base, mudou_em = agora, hora
                 respondeu = respondeu or mudou(foto, agora, botao, fora=botao is not None, menos=parado)
-                if parou and (respondeu or foto is None or vez + 1 >= RESPONDE):
+                if hora - mudou_em >= CALMA and (respondeu or not foto or hora - comeco >= RESPONDE):
                     break
             if not novas and janela != "tela" and bloqueada(self._real(janela)):  # abriu enquanto eu fotografava
                 novas = self._novas(self.mao.janelas(), antes)
             if lida := self._ler_a_nova(janela, novas):  # “Salvar como”, “Confirma?”: o que interessa agora está nela
                 self.fotos.pop(janela, None)
                 return {"feito": True, "janelas_novas": novas, **lida}
-            saida = {"feito": True, "janelas_novas": novas, **self._olhar(janela)}
+            saida = {"feito": True, "janelas_novas": novas, **self._olhar(janela, None if novas else agora)}
         except (NaoDeu, ErroMao) as erro:
             return {"feito": True, "janelas_novas": novas, "aviso": str(erro)}
         if not foto or not foto.imagem or novas or "aviso" in saida:
@@ -948,7 +964,7 @@ class Mesa:
     def _rolar(self, janela: str, direcao: str, quanto: str) -> dict:
         j = self._janela(self._real(janela))
         self._nada_por_cima(j["id"])
-        tela = self._ler(j["id"])
+        tela = self._ler_se_mudou(j["id"])
         baixo = direcao == "baixo"
         passos = {"pouco": 3, "pagina": 10, "tudo": 60}[quanto]
         try:
@@ -1023,6 +1039,7 @@ class Mesa:
             ]
             if mudou:
                 j = next((k for k in mudou if k.get("is_focused")), mudou[0])
+                self.agiu_em[j["id"]] = time.monotonic()  # a página ainda está chegando
                 return {"aberto": True, "janela": self._apelido(j["id"]), "titulo": j["title"]}
         return {"aberto": True, "aviso": "a janela ainda não mudou. Use esperar e listar_janelas"}
 
@@ -1067,7 +1084,7 @@ class Mesa:
         Nova é a que a IA ainda não conhece: ela pode ter aberto enquanto a IA decidia esperar."""
         limite, conhecidas, novas = time.monotonic() + max(0.5, min(10, segundos)), set(self.apelidos.values()), []
         while not novas and time.monotonic() < limite and not self.parou():
-            time.sleep(0.3)
+            time.sleep(ENTRE_FOTOS)
             novas = self._novas(abertas := self.mao.janelas(), conhecidas)
         saida = self._listar_janelas()
         if not novas:

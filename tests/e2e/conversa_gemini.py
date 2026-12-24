@@ -135,10 +135,9 @@ class Google(BaseHTTPRequestHandler):
 
 google = ThreadingHTTPServer(("127.0.0.1", 0), Google)
 threading.Thread(target=google.serve_forever, daemon=True).start()
-nuvem.TranscritorGemini.__init__.__defaults__ = (
-    *nuvem.TranscritorGemini.__init__.__defaults__[:-1],
-    f"http://127.0.0.1:{google.server_port}/v1beta",
-)
+aqui = f"http://127.0.0.1:{google.server_port}/v1beta"
+iniciar = nuvem.TranscritorGemini.__init__
+iniciar.__defaults__ = tuple(aqui if padrao == nuvem.BASE else padrao for padrao in iniciar.__defaults__)
 
 
 def claude(n, corpo):

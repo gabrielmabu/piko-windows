@@ -76,9 +76,8 @@ class MaoDeMesa:
 
 
 @pytest.fixture
-def bancada(tmp_path, monkeypatch):
+def bancada(tmp_path, monkeypatch, tempo_de_mentira):
     monkeypatch.setenv("PIKO_PASTA", str(tmp_path))
-    monkeypatch.setattr(mesa.time, "sleep", lambda _: None)
 
     def montar(respostas=(), **mao):
         cartoes, fila = [], list(respostas)
@@ -281,7 +280,8 @@ def test_botao_desconhecido_pede_licenca_e_enviar_pede_sempre(bancada):
     assert len(cartoes) == 1
     f.usar("clicar", {"janela": "j1", "botao": "Enviar"})
     f.usar("clicar", {"janela": "j1", "botao": "Enviar"})
-    assert [c[0][:15] for c in cartoes[1:]] == ["Clicar em “Envi"] * 2 and len(feitos(m, "clicar")) == 4
+    assert [c[0][:15] for c in cartoes[1:]] == ["Clicar em “Envi"] * 2
+    assert len(feitos(m, "clicar", "clicar_no_ponto")) == 4
 
 
 def test_site_conhecido_abre_e_o_resto_pergunta(bancada):
@@ -598,7 +598,6 @@ def test_grade_para_na_primeira_linha_que_cai_fora_do_lugar(monkeypatch):
     f = Ferramentas(m, lambda *_: True)
     f.novo_pedido("teste")
     f.usar("listar_janelas", {})
-    monkeypatch.setattr(mesa.time, "sleep", lambda _: None)
     monkeypatch.setattr(f, "_preparar", lambda j: j)
     m.foco, teclas, certo = "Produto Row 0", [], [True]
 
@@ -633,26 +632,22 @@ def test_gemini_aponta_de_zero_a_mil():
 
 
 class MaoQueMuda(MaoDeMesa):
-    """Cada clique abre outra tela, como o menu de um botão Exportar. `demora`: quantas fotos até ela aparecer."""
+    """Cada clique abre outra tela, como o menu de um botão Exportar. `demora`: quantos segundos até ela aparecer."""
 
     contorno, pisca = False, 0  # pisca: de quantas em quantas fotos muda o desenho em (300, 200). Com 1, é um vídeo
     balao = False  # o do navegador, por cima da barra dele. Fecha no primeiro clique na página
 
     def __init__(self, demora=0, **resto):
         super().__init__(**resto)
-        self.tela, self.falta, self.demora, self.quadro = 0, 0, demora, 0
+        self.tela, self.quando, self.demora, self.quadro = 0, None, demora, 0
 
     def clicar_no_ponto(self, x, y, *_):
         self.feito.append(("clicar_no_ponto", x, y))
-        self.falta, self.proxima = self.demora, self.tela + 1
-        if not self.demora:
-            self.tela = self.proxima
+        self.quando, self.proxima = time.monotonic() + self.demora, self.tela + 1
 
     def foto_de_agora(self):
-        if self.falta:
-            self.falta -= 1
-            if not self.falta:
-                self.tela = self.proxima
+        if self.quando and time.monotonic() >= self.quando:
+            self.tela, self.quando = self.proxima, None
         imagem = Image.new("RGB", (400, 300), "white")
         ImageDraw.Draw(imagem).rectangle((40 + 60 * self.tela, 40, 90 + 60 * self.tela, 70), fill="navy")
         if self.tela:  # longe do botão, o resto da tela nova
@@ -663,7 +658,7 @@ class MaoQueMuda(MaoDeMesa):
             ImageDraw.Draw(imagem).rectangle((x, 190, x + 10, 210), fill="navy")
         if self.balao and not feitos(self, "clicar_no_ponto"):
             ImageDraw.Draw(imagem).rectangle((250, 2, 380, 14), fill="navy")
-        if self.contorno and self.falta:  # o botão clicado se destaca na hora, e a tela nova só chega depois
+        if self.contorno and self.quando:  # o botão clicado se destaca na hora, e a tela nova só chega depois
             ImageDraw.Draw(imagem).rectangle((37, 37, 93, 73), outline="black", width=3)
         return Foto("w-1", 100, 50, 800, 600, 0.5, f"tela {self.tela}", (100, 50, 800, 600), imagem)
 
@@ -725,10 +720,10 @@ def test_com_um_video_na_pagina_o_clique_nao_espera_ela_parar(que_muda):
     m.pisca = 1
     f.usar("olhar", {"janela": "j1"})
     f.nova_volta()
-    antes = m.quadro
+    antes = time.monotonic()
     ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"}  # longe do vídeo
     assert not f.usar("clicar_em", ponto)[1] and f.imagem == "tela 1"
-    assert m.quadro - antes <= 8  # fotos
+    assert time.monotonic() - antes < 1.5
 
 
 def test_num_aviso_que_pisca_devagar_ela_insiste_um_pouco_mais(que_muda):
@@ -765,7 +760,7 @@ def test_sem_ver_a_imagem_nao_escolhe_ponto(que_muda):
 
 def test_depois_do_clique_espera_a_tela_responder(que_muda):
     """Um site leva um instante. A imagem tirada cedo demais mostrava a tela de antes."""
-    m, f, _ = que_muda(demora=4)
+    m, f, _ = que_muda(demora=2)
     f.usar("olhar", {"janela": "j1"})
     ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"}
     saida = json.loads(f.usar("clicar_em", ponto)[0])
@@ -775,7 +770,7 @@ def test_depois_do_clique_espera_a_tela_responder(que_muda):
 @pytest.mark.parametrize("ritmo", [1, 2, 3])
 def test_relogio_na_pagina_nao_conta_como_resposta(que_muda, ritmo):
     """Muito sistema mostra a hora ou o tempo da sessão. Os segundos mudavam, e a IA recebia a tela de antes."""
-    m, f, _ = que_muda(demora=4)
+    m, f, _ = que_muda(demora=2)
     m.pisca = ritmo
     f.usar("olhar", {"janela": "j1"})
     m.quadro += 2 * ritmo  # enquanto a IA pensava, o relógio andou
@@ -786,7 +781,7 @@ def test_relogio_na_pagina_nao_conta_como_resposta(que_muda, ritmo):
 
 def test_o_botao_que_so_se_destaca_ainda_nao_e_a_resposta(que_muda):
     """Num site, o botão ganha um contorno na hora. A tela que interessa vem depois, e a IA recebia a de antes."""
-    m, f, _ = que_muda(demora=5)
+    m, f, _ = que_muda(demora=2.5)
     f.usar("olhar", {"janela": "j1"})
     m.contorno = True
     f.usar("clicar_em", {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"})
@@ -795,7 +790,7 @@ def test_o_botao_que_so_se_destaca_ainda_nao_e_a_resposta(que_muda):
 
 def test_o_botao_que_o_mouse_larga_tambem_nao_e_a_resposta(que_muda, monkeypatch):
     """Exportar, e depois Excel: o mouse sai do primeiro, que perde o contorno. O site ainda nem respondeu."""
-    m, f, _ = que_muda(demora=4)
+    m, f, _ = que_muda(demora=2)
     monkeypatch.setattr(mesa, "mouse_em", lambda: (700, 450))  # (300, 200) na foto
     vazia = m.foto_de_agora
 
@@ -820,7 +815,7 @@ def test_quando_so_o_botao_se_destaca_ela_fica_sabendo(que_muda):
     assert "só mudou o lugar do clique" in json.loads(f.usar("clicar_em", ponto)[0])["aviso"]
 
 
-@pytest.mark.parametrize("demora", [4, 99])
+@pytest.mark.parametrize("demora", [2, 99])
 def test_o_balao_que_o_navegador_fecha_nao_e_a_pagina_respondendo(que_muda, demora):
     """O primeiro clique num site fecha o balão de tradução ou muda a barra de endereço. A página responde depois."""
     m, f, _ = que_muda(demora=demora)
@@ -830,7 +825,7 @@ def test_o_balao_que_o_navegador_fecha_nao_e_a_pagina_respondendo(que_muda, demo
     f.usar("olhar", {"janela": "j1"})
     ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"}
     saida = json.loads(f.usar("clicar_em", ponto)[0])
-    if demora == 4:
+    if demora == 2:
         assert f.imagem == "tela 1" and "aviso" not in saida
     else:
         assert "a página ainda não mudou" in saida["aviso"]  # e a IA não segue como se tivesse mudado
@@ -850,7 +845,7 @@ def test_clique_que_nao_muda_nada_e_avisado(que_muda, ritmo):
     assert "aviso" not in json.loads(f.usar("clicar_em", {**ponto, "x": 50, "y": 230})[0])
 
 
-@pytest.mark.parametrize(("demora", "ritmo"), [(0, 0), (4, 0), (4, 1)])
+@pytest.mark.parametrize(("demora", "ritmo"), [(0, 0), (2, 0), (2, 1)])
 def test_menu_sobre_a_tabela_que_acabou_de_carregar_conta_como_resposta(que_muda, demora, ritmo):
     """O relatório apareceu enquanto a IA pensava, e o menu do Exportar abre por cima dele. A tabela também “mudou
     sozinha”, mas não é um relógio: avisar que nada mudou faria a IA clicar de novo no botão de trás."""
@@ -1135,7 +1130,6 @@ def test_nao_digita_a_tabela_com_as_colunas_trocadas(monkeypatch):
     f = Ferramentas(m, lambda titulo, detalhes, *_: cartoes.append((titulo, detalhes)) or True)
     f.novo_pedido("lança 50 de Água 20L e 10 de Copo, e grava")
     f.usar("listar_janelas", {})
-    monkeypatch.setattr(mesa.time, "sleep", lambda _: None)
     monkeypatch.setattr(f, "_preparar", lambda j: j)
     monkeypatch.setattr(mesa, "digitar", lambda texto, *a, **k: digitados.append(texto))
     linhas_feitas = []

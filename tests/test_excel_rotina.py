@@ -1,6 +1,7 @@
 """As ferramentas do Excel para rotina: o que pede cartão, o que demora e o que não passa pela conversa."""
 
 import datetime as dt
+import functools
 import json
 import threading
 import types
@@ -39,6 +40,9 @@ class ExcelFalso:
 
     def nada_abaixo(self, *_):
         return self.d.get("no_fim", True)
+
+    def no_fim(self, celula, colunas):
+        return "A500" if celula == "fim" else celula
 
     def ler(self, intervalo):
         return {"pasta_de_trabalho": "x.xlsx", "aba": "BASE", "abas": ["BASE", "ETL"], "valores": [["1"]]}
@@ -129,6 +133,83 @@ def test_copiar_so_pergunta_se_ja_ha_algo_la(rotina):
     saida, erro = usar("excel_copiar", **pedido)
     assert erro and "não autorizou" in saida["erro"] and "90" in d["cartoes"][0][0]
     assert not [x for x in d["feito"] if x[0] == "copiar"]
+
+
+def test_colar_no_fim_vira_um_endereco_antes_do_cartao(rotina, tmp_path):
+    """O cartão mostra onde vai ser. E é lá mesmo, ainda que a planilha mude enquanto ele está aberto."""
+    usar, d = rotina
+    from piko.planilha import ler_planilha
+
+    arquivo = tmp_path / "pedidos.csv"
+    arquivo.write_text("LIQ;Nota\n101672;374517\n", encoding="utf-8")
+    d["f"].planilhas["p1"] = ler_planilha(str(arquivo))
+    d["ocupadas"] = 1
+    usar("excel_copiar", aba="ETL", intervalo="A2:X701", para_aba="BASE", celula="fim")
+    usar("excel_trazer", planilha="p1", aba="DE PARA", celula="fim")
+    usar("excel_escrever", celula="fim", linhas=[["1", "2"]], aba="")
+    assert [detalhes["Para"] for _, detalhes in d["cartoes"]] == [
+        "BASE, a partir de A500", "DE PARA, a partir de A500", "BASE, a partir de A500",
+    ]  # fmt: skip
+    feito = [x for x in d["feito"] if x[0] != "aba"]
+    assert feito == [
+        ("copiar", "A2:X701", "BASE", "A500"), ("acrescentar", "A500", [["101672", "374517"]]),
+        ("escrever", "A500", [["1", "2"]]),
+    ]  # fmt: skip
+
+
+def test_a_rotina_inteira_numa_volta_so(rotina, tmp_path, monkeypatch):
+    usar, d = rotina
+    monkeypatch.setattr("piko.assistente.varios.time.sleep", lambda _: None)
+    f, baixado = d["f"], tmp_path / "vendas.csv"
+    monkeypatch.setattr(type(f), "pastas_da_pessoa", staticmethod(lambda: {"Downloads": tmp_path}))
+    passo = lambda ferramenta, **dados: {"ferramenta": ferramenta, "dados": dados}  # noqa: E731
+    procurar = passo("procurar_arquivos", onde="Downloads", palavras="vendas", tipo="planilha", desde="")
+    passos = [
+        procurar,
+        passo("ver_planilha", arquivo="novo"),
+        passo("excel_apagar_linhas", aba="BASE", coluna="DATA", valor=HOJE),
+        passo("excel_trazer", planilha="nova", aba="BASE", celula="fim"),
+        passo("excel_atualizar", aba="BASE"),
+        passo("excel_salvar"),
+    ]
+    vezes, procurar_de_verdade = [], f._procurar_arquivos
+
+    @functools.wraps(procurar_de_verdade)
+    def chegando(**dados):  # o download só termina na terceira olhada
+        vezes.append(1)
+        if len(vezes) == 3:
+            baixado.write_text("LIQ;Nota\n101672;374517\n", encoding="utf-8")
+        return procurar_de_verdade(**dados)
+
+    f._procurar_arquivos = chegando
+    d["grava"], d["sobra"] = lambda: None, []
+    saida, erro = usar("fazer_varios", passos=passos)
+    assert not erro and saida["feitos"] == 6 and saida["ultimo"]["salvo"] == "R:\\x.xlsx" and len(vezes) == 3
+    assert ("acrescentar", "A500", [["101672", "374517"]]) in d["feito"]
+    # Cada um continua com o seu cartão.
+    assert [t for t, _ in d["cartoes"]] == [
+        "Posso ler este arquivo?", "Excluir 4 linha(s) da planilha?", "Salvar a planilha por cima?",
+    ]  # fmt: skip
+
+    (tmp_path / "vendas de ontem.csv").write_text("LIQ;Nota\n1;2\n", encoding="utf-8")
+    d["cartoes"].clear()
+    saida, erro = usar("fazer_varios", passos=passos)
+    assert erro and "achei 2 arquivos" in saida["erro"] and not d["cartoes"]
+    assert len(saida["este"]["conteudo_da_tela"]["arquivos"]) == 2  # para a IA escolher sem procurar de novo
+
+
+def test_na_sequencia_o_excel_demorado_termina_antes_do_proximo_passo(rotina):
+    usar, d = rotina
+    d["espera"] = True
+    d["pode"].clear()
+    threading.Timer(0.8, d["pode"].set).start()  # mais do que uma olhada
+    copiar = {"aba": "ETL", "intervalo": "A2:X701", "para_aba": "BASE", "celula": "A500"}
+    passos = [{"ferramenta": "excel_copiar", "dados": copiar}, {"ferramenta": "excel_salvar"}]
+    saida, erro = usar("fazer_varios", passos=passos)
+    assert not erro and saida["passos"][0]["linhas"] == 700 and saida["ultimo"]["salvo"]
+    d["sim"], d["feito"] = False, []
+    saida, erro = usar("fazer_varios", passos=[passos[1], passos[0]])
+    assert erro and "não autorizou salvar" in saida["erro"] and not [x for x in d["feito"] if x[0] == "copiar"]
 
 
 def test_achar_diz_onde_sem_trazer_os_dados(rotina):

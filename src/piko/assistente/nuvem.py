@@ -43,9 +43,8 @@ class TranscritorGemini:
     @property
     def palavras(self) -> list[str]:
         """Lida a cada fala: o nome que a pessoa acabou de corrigir já vale na próxima."""
-        return [*dict.fromkeys((*PALAVRAS, *self.aprendidas(), *self.fixas))][
-            :100
-        ]  # acima disso, o Google diz que piora
+        todas = [*dict.fromkeys((*PALAVRAS, *self.aprendidas(), *self.fixas))]
+        return todas[:100]  # acima disso, a página do Google diz que piora
 
     def conferir(self) -> None:
         """Vê se a chave serve e quais dos modelos ela alcança. Sem internet agora, segue: o primeiro pedido dirá."""

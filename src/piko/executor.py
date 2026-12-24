@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
 
+from . import direto
 from .cerebro import Item
 from .formatos import iguais
 from .mao import ErroMao, Mao
@@ -213,7 +214,7 @@ def _aplicar(mao: Mao, tela: Tela, campo: Campo, item: Item, perfil: Perfil) -> 
             mao.escolher(campo.ref, item.valor, com_teclado=True)
     elif modo == "teclado":
         mao.digitar(campo.ref, item.valor, tela.janela)
-    else:
+    elif not (c := campo.caixa) or not direto.escrever(tela.janela, c.x + c.largura / 2, c.meio, item.valor):
         mao.escrever(campo.ref, item.valor)
 
 
