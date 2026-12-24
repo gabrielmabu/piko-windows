@@ -471,6 +471,86 @@ def test_campo_de_uma_leitura_velha_volta_com_a_tela_nova(mesa_nova):
     assert [c["nome"] for c in saida["tela"]["conteudo_da_tela"]["campos"]] == ["Fornecedor", "Cliente"]
 
 
+@pytest.fixture
+def site_ocupado(mesa_nova, monkeypatch):
+    """As teclas esperam numa fila, e o navegador trata uma a cada 0,1 s. O cursor, pedido por fora, passa na frente."""
+    w, f, usar, cartoes = mesa_nova(campos={"Cliente": "", "Cidade": "Santos", "Pedido": ""})
+    fila, tocados, w.cartoes = [], [], cartoes
+
+    def na_fila(faz):
+        fila.append(faz)
+        w.depois_de(0.1 * len(fila), lambda: fila.pop(0)())
+
+    def escrever(letra):
+        nome = tocados[-1]
+        w.campos[nome] = letra if nome in tudo else w.campos[nome] + letra
+        tudo.discard(nome)
+
+    def chegou(janela, x, y, dito, era):
+        while w.campos[tocados[-1]] != dito and espera:
+            time.sleep(0.01)
+            w.andar()
+
+    tudo, espera = set(), [True]
+    w.teclas = lambda tecla, *_, **__: na_fila(lambda: tudo.add(tocados[-1]))
+    for onde in (modulo, mesa):
+        monkeypatch.setattr(onde, "digitar", lambda dito, *_: [na_fila(lambda x=x: escrever(x)) for x in dito])
+    monkeypatch.setattr(direto, "focar", lambda janela, x, y, nome, caixa: not tocados.append(nome))
+    monkeypatch.setattr(direto, "chegou", chegou)
+    return w, usar, tocados, espera
+
+
+def test_o_fim_do_nome_nao_cai_no_campo_seguinte(site_ocupado):
+    w, usar, tocados, _ = site_ocupado
+    campos = [{"campo": n, "valor": v} for n, v in (("Cliente", "Mercado São João"), ("Cidade", "Bauru"))]
+    saida, erro = usar("preencher", janela="j1", campos=campos)
+    assert not erro and all(c["conferido"] for c in saida["campos"])
+    assert w.campos == {"Cliente": "Mercado São João", "Cidade": "Bauru", "Pedido": ""} and len(tocados) == 2
+
+
+def test_o_cartao_mostra_a_mensagem_inteira(site_ocupado, monkeypatch):
+    w, usar, tocados, _ = site_ocupado
+    w.foco, teclas = "Pedido", []
+    tocados.append("Pedido")
+    monkeypatch.setattr(mesa, "tecla", lambda nome, pid: teclas.append(nome))
+    assert not usar("digitar", janela="j1", texto="Oi, Ana! Amanhã às 9h", enter=True)[1] and teclas == ["enter"]
+    assert w.cartoes[-1][1]["Pedido"] == "Oi, Ana! Amanhã às 9h" and "Texto digitado" not in w.cartoes[-1][1]
+
+
+def test_letra_que_se_perdeu_e_digitada_de_novo(site_ocupado, monkeypatch):
+    w, usar, tocados, _ = site_ocupado
+    corta = [3]  # só da primeira vez
+    digitar = modulo.digitar
+    monkeypatch.setattr(modulo, "digitar", lambda dito, pid: digitar(dito[: corta.pop() if corta else None], pid))
+    monkeypatch.setattr(direto, "chegou", lambda *_: time.sleep(3) or w.andar())
+    saida, erro = usar("preencher", janela="j1", campos=[{"campo": "Cliente", "valor": "Mercado"}])
+    assert not erro and saida["campos"][0]["conferido"] and tocados == ["Cliente", "Cliente"]
+
+
+def test_o_que_o_site_trocou_nao_e_digitado_de_novo(site_ocupado, monkeypatch):
+    w, usar, tocados, _ = site_ocupado
+    monkeypatch.setattr(modulo, "digitar", lambda dito, pid: w.campos.update(Cliente="Padaria Central"))
+    monkeypatch.setattr(direto, "chegou", lambda *_: False)
+    saida, _ = usar("preencher", janela="j1", campos=[{"campo": "Cliente", "valor": "Mercado"}])
+    assert not saida["campos"][0]["conferido"] and tocados == ["Cliente"]
+
+
+@pytest.mark.parametrize(("texto", "era", "tem", "espera"), [
+    ("Mercado São João", "", "", 1),  # nenhuma letra chegou ainda
+    ("Mercado São João", "", "Mer", 1),
+    ("Mercado São João", "Mercado São João Ltda", "Mercado São João Ltda", 1),  # ainda é o de antes
+    ("Mercado São João", "", "Mercado São João", 0),
+    ("mercado", "", "MERCADO", 0),
+    ("25122026", "", "25/12/2026", 0),
+    ("tudo bem?", "Oi, ", "Oi, tudo bem?", 0),  # digitado no fim do que já havia
+    ("Merc", "", "Mercado São João", 0),  # o site completou
+    ("31/12/26", "", "31/12/2026", 0.3),  # e aqui trocou: não vem mais nada
+    ("👍", "", "👍", 0),
+])  # fmt: skip
+def test_quanto_vale_esperar_pelas_letras(texto, era, tem, espera):
+    assert direto.paciencia(texto, era, tem) == espera
+
+
 def test_preenche_pelo_nome_sem_ter_lido(mesa_nova, monkeypatch):
     w, f, usar, _ = mesa_nova()
     monkeypatch.setattr(direto, "focar", lambda *a: False)

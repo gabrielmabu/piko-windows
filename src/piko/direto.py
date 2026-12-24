@@ -29,6 +29,16 @@ def _mesmo_nome(um: str, outro: str) -> bool:
     return bool(um) and um == outro
 
 
+def paciencia(texto: str, era: str, tem: str) -> float:
+    """Por quantos segundos parado vale esperar por `texto`, digitado num campo que antes tinha `era` e agora tem `tem`.
+    Zero: já chegou."""
+    quero, ja = (re.sub(r"\W", "", normalizar(t)) for t in (texto, tem))
+    if tem != era and quero in ja:
+        return 0
+    # Igual ao que era, ou cortado: o navegador está ocupado. Com outra coisa, foi o site que trocou, e acabou.
+    return 1 if tem == era or quero.startswith(ja) else 0.3
+
+
 class Gatilho:
     """Quem manda a ação e quem desistiu de esperar por ela: só um dos dois vale."""
 
@@ -377,6 +387,7 @@ if NO_WINDOWS:
         nome = property(lambda self: str(self.saber(-5003) or ""))
         papel = property(lambda self: self.saber(-5006))
         estado = property(lambda self: self.saber(-5007) or 0)
+        valor = property(lambda self: str(self.saber(-5004) or ""))
         acao = property(lambda self: self.saber(-5013) or "")  # o que o clique faz: “press”, “jump”, “click ancestor”
 
         def lugar(self) -> tuple[int, int, int, int]:
@@ -445,14 +456,17 @@ if NO_WINDOWS:
                 return False
             raise SemResposta from erro
 
+    def _campo_no_ponto(janela: str, x: float, y: float) -> _Parte | None:
+        partes = _de_baixo_para_cima(_no_ponto(_numero(janela), x, y), 3)
+        return next((p for p in partes if p.papel in DE_ESCREVER), None)
+
     def focar(janela: str, x: float, y: float, nome: str, caixa: tuple[float, float, float, float]) -> bool:
         """Põe o cursor no campo da página que está nesse ponto, se for mesmo ele: o do mesmo lugar, do mesmo tamanho e
         com o mesmo nome, quando o site diz um."""
 
         def fazer() -> bool:
             with _pixels_reais():
-                partes = _de_baixo_para_cima(_no_ponto(_numero(janela), x, y), 3)
-                parte = next((p for p in partes if p.papel in DE_ESCREVER), None)
+                parte = _campo_no_ponto(janela, x, y)
                 if not parte or parte.estado & (DESLIGADO | FORA | SO_LER):
                     return False
                 if any(abs(a - b) > 3 for a, b in zip(parte.lugar(), caixa, strict=True)):
@@ -469,6 +483,30 @@ if NO_WINDOWS:
 
         try:
             return _a_parte(fazer, 1.5)
+        except Exception:
+            return False
+
+    def chegou(janela: str, x: float, y: float, texto: str, era: str = "") -> bool:
+        """Espera o que foi digitado aparecer inteiro no campo da página que está nesse ponto. As teclas vão para uma
+        fila, e o que se pede por aqui passa na frente delas: com o navegador ocupado, o cursor já estaria no campo
+        seguinte, e o fim do texto cairia lá."""
+
+        def fazer() -> bool:
+            with _pixels_reais():
+                parte = _campo_no_ponto(janela, x, y)
+            visto, desde = None, time.monotonic()
+            limite = desde + 3
+            while parte and time.monotonic() < limite:
+                if (tem := parte.valor) != visto:
+                    visto, desde = tem, time.monotonic()
+                espera = paciencia(texto, era, tem)
+                if not espera or time.monotonic() - desde > espera:
+                    return not espera
+                time.sleep(0.01)
+            return False
+
+        try:
+            return _a_parte(fazer, 4)
         except Exception:
             return False
 
@@ -513,6 +551,9 @@ else:
         return False
 
     def focar(janela: str, x: float, y: float, nome: str, caixa: tuple[float, float, float, float]) -> bool:
+        return False
+
+    def chegou(janela: str, x: float, y: float, texto: str, era: str = "") -> bool:
         return False
 
     def nomes_no_ponto(janela: str, x: float, y: float) -> list[str]:

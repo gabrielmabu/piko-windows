@@ -1017,7 +1017,10 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
             depois = self._ler(tela.janela)
             resultados = conferir(tela, depois, itens, erros)
             faltam = [i for i, r in zip(itens, resultados, strict=True) if not r.ok and i.campo.id not in erros]
-            if faltam and not tela.pagina and not self.parou():
+            if tela.pagina:  # outro texto foi o site que pôs. Já o nosso pela metade é letra que se perdeu
+                ficou = {i.campo.id: r.lido for i, r in zip(itens, resultados, strict=True)}
+                faltam = [i for i in faltam if ficou[i.campo.id] and i.valor.startswith(ficou[i.campo.id])]
+            if faltam and not self.parou():
                 # O programa pode ter desfeito o primeiro campo ao fechar outra coisa. Uma pessoa escreveria de novo.
                 de_novo = [(i, self._mesmo_campo(depois, i.campo)) for i in faltam]
                 self._na_mao(depois, [replace(i, campo=c) for i, c in de_novo if c])
@@ -1216,6 +1219,8 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
             self.mao.teclas(seleciona, j["id"], trazer=False)
         if valor:
             digitar(valor, j["pid"])
+            if not sair and (c := campo.caixa):
+                direto.chegou(j["id"], c.x + c.largura / 2, c.meio, valor, campo.valor)
         else:
             self.mao.teclas("delete", j["id"], trazer=False)
         if sair:

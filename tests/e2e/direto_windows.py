@@ -47,6 +47,7 @@ PAGINA = """<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Piko 
 <div role="button" tabindex="0" onclick="manda('desenhado')"><b>Baixar planilha</b></div>
 <label>Cliente <input id="cliente" onfocus="manda('foco no cliente')"></label>
 <label>Total <input readonly value="10" onfocus="manda('foco no total')"></label>
+<label>Cidade <input></label>
 <script>const manda = (o) => fetch("/", {method: "POST", body: `${o} ${navigator.userActivation?.isActive}`});</script>
 """
 
@@ -79,6 +80,7 @@ from navegadores import comando, fechar  # noqa: E402
 from piko import direto  # noqa: E402
 from piko.executor import ler_janela  # noqa: E402
 from piko.mao import Mao  # noqa: E402
+from piko.teclado import digitar  # noqa: E402
 from piko.visao import quanto_mudou  # noqa: E402
 
 mao, programas, problemas, recebidos = Mao(), [], [], []
@@ -290,6 +292,7 @@ def na_pagina(navegador):
     conferir("não põe o cursor no que é só de ler", not direto.focar(j, *meio, "Total", caixa))
     time.sleep(0.5)
     conferir("não mexeu em mais nada", len(recebidos) == len(esperados) + 1, recebidos)
+    seguidos(j, campos)
 
     # De tanto perguntar, nada pode ir ficando para trás: a rotina de um dia faz isto milhares de vezes.
     contar = ctypes.WinDLL("user32").GetGuiResources
@@ -299,6 +302,28 @@ def na_pagina(navegador):
         direto.foto(j)
     sobra = contar(ctypes.c_void_p(-1), 0) - antes
     conferir("não deixa nada para trás", sobra <= 5, sobra)
+
+
+def seguidos(j, campos):
+    """Dois campos, um logo depois do outro: o fim do que foi digitado no primeiro não pode cair no segundo."""
+    pid = next(k["pid"] for k in mao.janelas() if k["id"] == j)
+    estao, errados, demoras = dict.fromkeys(("Cliente", "Cidade"), ""), [], []
+    for n in range(10):
+        certos = {"Cliente": f"{n} Distribuidora de Água São João Ltda", "Cidade": f"{n} Santana do Livramento"}
+        for nome, dito in certos.items():
+            c = campos[nome]
+            meio = (c.x + c.largura / 2, c.meio)
+            direto.focar(j, *meio, nome, (c.x, c.y, c.largura, c.altura))
+            mao.teclas("ctrl+a", j, trazer=False)
+            digitar(dito, pid)
+            comeco = time.perf_counter()
+            direto.chegou(j, *meio, dito, estao[nome])
+            demoras.append((time.perf_counter() - comeco) * 1000)
+        estao = {c.rotulo: c.valor for c in ler_janela(mao, j).campos if c.rotulo in certos}
+        errados += [estao] if estao != certos else []
+    demoras.sort()
+    print(f"  as letras chegarem: {demoras[len(demoras) // 2]:.0f} ms, e até {demoras[-1]:.0f}", flush=True)
+    conferir("cada nome ficou inteiro no campo dele", not errados, errados)
 
 
 def rodar(nome, cenario, *dados):

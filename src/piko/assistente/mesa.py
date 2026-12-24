@@ -869,6 +869,13 @@ class Mesa:
             linhas = [("Está escrito", pergunta)] if pergunta else []  # “Confirma a gravação?”
         return linhas
 
+    @staticmethod
+    def _campo_do_cursor(tela: Tela) -> Campo | None:
+        """Na página, o campo em que se vai digitar, se só um tem o nome dele."""
+        nome = normalizar(tela.foco[1]) if tela.pagina and tela.foco else ""
+        achados = [c for c in tela.campos if nome and c.caixa and normalizar(c.rotulo) == nome]
+        return achados[0] if len(achados) == 1 else None
+
     def _digitar(self, janela: str, texto: str, enter: bool) -> dict:
         j, tela = self._com_o_cursor(janela)
         if tela.foco_secreto:
@@ -886,6 +893,9 @@ class Mesa:
         if texto:
             digitar(texto, j["pid"], "enter" if programa in ENTER_LIVRE else "shift+enter")
             self.digitado[j["id"]] = texto
+            if campo := self._campo_do_cursor(tela):  # antes disso, o cartão mostraria a mensagem pela metade
+                c = campo.caixa
+                direto.chegou(j["id"], c.x + c.largura / 2, c.meio, texto, campo.valor)
         self.vez.terminei()
         if enter:
             busca = tela.foco and any(b in normalizar(tela.foco[1]) for b in BUSCA)

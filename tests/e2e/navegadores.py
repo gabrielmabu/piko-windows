@@ -60,7 +60,3 @@ def fechar(navegador: subprocess.Popen) -> None:
     matar = f"Get-CimInstance Win32_Process -Filter \"CommandLine LIKE '%{pasta}%'\" | "
     matar += "Where-Object ProcessId -ne $PID | ForEach-Object { Stop-Process $_.ProcessId -Force -ErrorAction Ignore }"
     subprocess.run(["powershell", "-NoProfile", "-Command", matar], check=False, capture_output=True)
-    if Path(navegador.args[0]).stem.lower() == "firefox":
-        # Ele manda o Windows perguntar “fixar na barra de tarefas?”, e a pergunta fica no canto da tela, por cima de
-        # tudo, até alguém responder. Quem a mostra é este programa, que o Windows abre de novo quando precisa.
-        subprocess.run(["taskkill", "/F", "/IM", "ShellExperienceHost.exe"], check=False, capture_output=True)
