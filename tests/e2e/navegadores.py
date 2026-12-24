@@ -41,7 +41,8 @@ def comando(programa: str, endereco: str, lugar: tuple[int, int, int, int] | Non
             janela = {"sizemode": "normal", "screenX": x, "screenY": y, "width": largura, "height": altura}
         guardado = {"chrome://browser/content/browser.xhtml": {"main-window": janela}}
         Path(pasta, "xulstore.json").write_text(json.dumps(guardado), encoding="utf-8")
-        return [programa, "-no-remote", "-profile", pasta, endereco]
+        # Quem abre o Firefox é um processo que logo sai de cena. Esperando, dá para fechar o de verdade por ele.
+        return [programa, "-wait-for-browser", "-no-remote", "-profile", pasta, endereco]
     opcoes = [f"--user-data-dir={pasta}", *DO_CHROME]
     if sys.platform == "linux":
         opcoes += ["--no-sandbox", "--force-renderer-accessibility"]
@@ -52,7 +53,7 @@ def comando(programa: str, endereco: str, lugar: tuple[int, int, int, int] | Non
 
 
 def fechar(navegador: subprocess.Popen) -> None:
-    """Com os processos que ele abriu. O Firefox começa por um que só abre o de verdade."""
+    """Com os processos que ele abriu."""
     if sys.platform == "win32":
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(navegador.pid)], check=False, capture_output=True)
     else:

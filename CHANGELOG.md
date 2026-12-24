@@ -13,6 +13,8 @@ O Piko para celular tem as novidades dele em [outro repositório](https://github
 - **Lê a tela de 2 a 10 vezes mais depressa,** e preenche, marca e escolhe sem ler tudo de novo a cada campo. Preencher um
   formulário de site caiu de quase 7 segundos para menos de 1, e escolher em quatro listas, de 5 para menos de 3.
 - **Lê páginas compridas,** com milhares de linhas ou links. Antes, desistia delas.
+- **O Firefox funciona como o Chrome e o Edge.** Antes, os botões do próprio navegador e das outras abas vinham misturados
+  com os do site, e a opção escolhida numa lista aparecia na tela sem o site ficar sabendo.
 - **Clica sem usar o mouse nem trazer a janela para a frente,** em sites no Chrome e no Edge e nos botões comuns do
   Windows. Você pode continuar em outra janela. Onde isso não vale, vai o mouse, como antes.
 - **"Salvar como" ficou rápido e não se confunde.** O nome vai direto para o campo certo, sem ler a janela de novo a cada

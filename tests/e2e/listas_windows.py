@@ -34,7 +34,7 @@ servidor = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quieto, directory=str(A
 threading.Thread(target=servidor.serve_forever, daemon=True).start()
 endereco = f"http://127.0.0.1:{servidor.server_port}/listas.html"
 programa = sys.argv[1] if len(sys.argv) > 1 else r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-navegador = subprocess.Popen(comando(programa, endereco), stderr=subprocess.DEVNULL)
+navegador = subprocess.Popen(comando(programa, endereco))
 f = Ferramentas(Mao(), lambda titulo, detalhes, sempre="": True)
 problemas = []
 

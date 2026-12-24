@@ -244,17 +244,17 @@ piko-terminal planilha pedidos pedidos.xlsx
 
 ## O que já foi testado
 
-A cada mudança, o GitHub roda o Piko num Windows de verdade: formulário e grade de Windows Forms, Bloco de Notas,
-pastas e arquivos, avisos, Chrome e Edge com uma página que imita ERP, conversa e planilha, janela de confirmação, tela
-em 150%, programas no estilo dos antigos, com menu do Windows, campos sem nome, grade de itens e número gerado pelo
+A cada mudança, o GitHub roda o Piko num Windows de verdade: formulário e grade de Windows Forms, Bloco de Notas, pastas
+e arquivos, avisos, Chrome, Edge e Firefox com uma página que imita ERP, conversa e planilha, janela de confirmação,
+tela em 150%, programas no estilo dos antigos, com menu do Windows, campos sem nome, grade de itens e número gerado pelo
 sistema, uma pessoa de mentira ensinando tarefas, também num computador lento, uma tarefa inteira do Chrome ao arquivo
-salvo, repetida com outro nome e com a sessão vencida, a página do celular, o tour, a oferta de ajuda e o instalador.
-As respostas da IA, a transcrição do Gemini e o Excel são simulados nesses testes. Com o Gemini e a NVIDIA de verdade, a
+salvo, repetida com outro nome e com a sessão vencida, a página do celular, o tour, a oferta de ajuda e o instalador. As
+respostas da IA, a transcrição do Gemini e o Excel são simulados nesses testes. Com o Gemini e a NVIDIA de verdade, a
 medição é à parte, só quando alguém manda (`tests/e2e/ia_real.py`), e usa a chave de quem mandou.
 
 As ferramentas de rotina do Excel já rodaram, acompanhadas, numa planilha de verdade com 264 mil linhas. Ainda não foi
-testado com contas reais de WhatsApp, Instagram, Gmail e Outlook nem com ERPs do mercado. Quer ajudar? O [roteiro de teste](TESTAR.md) leva uns 40 minutos. Depois,
-[conte como foi](https://github.com/gabrielmabu/piko-windows/issues).
+testado com contas reais de WhatsApp, Instagram, Gmail e Outlook nem com ERPs do mercado. Quer ajudar? O [roteiro de
+teste](TESTAR.md) leva uns 40 minutos. Depois, [conte como foi](https://github.com/gabrielmabu/piko-windows/issues).
 
 ## Limites de hoje
 
