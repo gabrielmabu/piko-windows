@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "piko-assistente"
-version = "0.4.6"
+version = "0.4.7"
 description = "Assistente de voz em português que vê a tela e usa os programas do Windows com você."
 readme = "README.md"
 license = { text = "MIT" }

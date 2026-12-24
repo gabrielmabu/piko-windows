@@ -1,6 +1,8 @@
 """As regras de quem manda no mouse, no teclado e na saída de dados. São decididas por código, não pela IA."""
 
 import json
+import threading
+import time
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
@@ -230,6 +232,32 @@ def test_terminal_mostra_o_comando_sempre(bancada):
     assert f.usar("digitar", {"janela": "j1", "texto": "del *.*", "enter": True})[1]
     assert cartoes == [("Digitar isto no terminal?", {"Janela": "Prompt", "Texto": "del *.*"})]
     assert not feitos(m, "digitar")
+
+
+@pytest.mark.parametrize("programa", ["powershell_ise.exe", "wezterm-gui.exe", "git-bash.exe", "putty.exe"])
+def test_outros_terminais_tambem_mostram_o_comando(bancada, programa):
+    m, f, cartoes = bancada([False], titulo="Prompt", programa=programa, foco="")
+    assert f.usar("digitar", {"janela": "j1", "texto": "del *.*", "enter": True})[1]
+    assert [c[0] for c in cartoes] == ["Digitar isto no terminal?"] and not feitos(m, "digitar")
+
+
+@pytest.mark.parametrize("titulo", ["Executar", "Run"])
+def test_na_janela_executar_o_texto_e_comando(bancada, titulo):
+    """Ela é do Explorador. O “sempre” dado às pastas não pode deixar um comando rodar sem a pessoa ler."""
+    m, f, cartoes = bancada([False] * 2, titulo=titulo, programa="explorer.exe", foco="Abrir")
+    f.liberados.add("explorer")
+    assert f.usar("digitar", {"janela": "j1", "texto": "cmd /c del *.*", "enter": True})[1]
+    assert cartoes == [("Digitar isto no terminal?", {"Janela": titulo, "Texto": "cmd /c del *.*"})]
+    with pytest.raises(mesa.NaoDeu):
+        f._licenca(m.janelas()[0])
+    assert len(cartoes) == 2 and not feitos(m, "digitar")
+
+
+def test_pasta_chamada_executar_no_explorador_nao_muda_o_resto(bancada):
+    m, f, cartoes = bancada([], titulo="Notas para executar", programa="explorer.exe", foco="")
+    f.liberados.add("explorer")
+    f._licenca(m.janelas()[0])
+    assert not cartoes
 
 
 def test_clique_por_imagem_converte_e_segura_o_que_envia(bancada):
@@ -983,9 +1011,11 @@ def test_esperar_volta_quando_abre_e_ja_traz_o_que_ha(salvar_como, monkeypatch):
     """Exportar demora. Esperar os dez segundos inteiros e ainda ter de pedir a leitura custava uma volta a mais."""
     m, f, _ = salvar_como(aberto=False)
     f.usar("ler_tela", {"janela": "j1", "procurar": ""})
-    voltas = []
+    voltas, este, dormir = [], threading.get_ident(), time.sleep
 
-    def abre(_):
+    def abre(segundos):
+        if threading.get_ident() != este:  # a troca vale para o programa inteiro, e outro fio também dorme
+            return dormir(segundos)
         voltas.append(1)
         m.aberto = len(voltas) > 2
 

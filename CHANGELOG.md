@@ -1,49 +1,13 @@
 # Novidades
 
-## Piko para celular 0.5.0
+O Piko para celular tem as novidades dele em [outro repositório](https://github.com/gabrielmabu/piko/blob/main/CHANGELOG.md).
 
-- **Responder pela notificação,** sem abrir o aplicativo, com o mesmo cartão de um envio.
-- **Começar sozinho** quando chega uma notificação, ou quando você chega a um lugar ou sai dele: um aviso ou algo que você
-  ensinou. Nada que mexa com dinheiro ou apague.
-- **Ler uma lista longa de uma vez,** rolando até o fim, como uma conversa antiga.
+## 0.4.7
 
-## Piko para celular 0.4.0
-
-- **Instalar sem cabo e sem computador.** "Preparar o celular" mostra um passo por vez: parear com o próprio celular e
-  ligar o Piko com um toque. Inclui o que muda no Xiaomi.
-- **Atualiza sozinho pelo Wi-Fi.** Confere se a versão nova tem a mesma assinatura e a instala quando ninguém está usando
-  o celular. Dá para desligar.
-- **Ensinar passo a passo.** Você fala, ele faz, anota e mostra a lista. Depois repete quando você pede pelo nome.
-- **Agendar.** "Amanhã às 8 manda essa mensagem para o João": você aprova ao agendar, e ela vai na hora, ou quando você
-  desbloquear o celular. Há uma lista com cancelar. Pix não se agenda.
-- **Volta em 8 segundos** quando você sai do banco direto para o Claude. Antes, levava um minuto.
-- **Esquecer os nomes** aprendidos em "Ensinar a minha voz", e uma linha para colar no Prompt de Comando.
-
-## Piko para celular 0.3.0
-
-- **Mensagem não fica mais presa no campo.** Ele toca no botão de enviar, confere se o texto saiu e, se não saiu, conta.
-- **Enviar sempre.** Você libera um aplicativo de conversa no cartão, e a mensagem vai depois de três segundos na tela,
-  com "Cancelar". Dinheiro, código, site e banco continuam perguntando.
-- **O boneco pode ficar escondido,** com o Piko ligado. Dá para desligar também pela tela dele.
-- **Chamar pelo nome.** "Piko, abre o WhatsApp", sem tocar em nada, no Android 13 ou mais novo. Ele aprende como a sua
-  voz diz o nome dele.
-- **Falar com o Claude do seu plano pelo Piko,** sem abrir o aplicativo do Claude, com uma tarefa que você cria.
-- **Não precisar ligar toda vez** ganhou um passo próprio na tela, com a liberação pelo cabo.
-- **O painel sobe** quando a conversa com o Claude está na frente.
-
-## Piko para celular 0.2.0
-
-- **Claude com o seu plano, sem chave.** Você pede na conversa com o Claude, e ele usa o celular por um conector. Quando
-  falta um dado, quem pergunta é o Piko, em voz alta, e o cartão continua no celular.
-- **Banco abre sempre.** O Piko se desliga antes de abrir um banco, e também quando você o abre por conta própria.
-  Depois volta sozinho, com uma liberação pelo cabo feita uma vez, ou pelos dois botões de volume.
-- **Pix pronto para confirmar.** O banco abre com a chave e o valor. Se ele não aceitar, o código já está copiado.
-- **Escolhe as fotos sozinho,** como "as últimas 7", na janela do Android e na da galeria.
-- **Lista suspensa e data dentro de uma página** não travam mais o pedido.
-- **Registro de cada pedido,** com os passos, o tempo e o gasto em reais. Dá para mandar quando algo der errado.
-- **Gasta menos com a IA:** só vai o que mudou na tela.
-- **O cartão mostra o nome do contato,** e não mais um trecho da conversa.
-- **Autorização vale só no aplicativo em que foi dada.**
+- **A janela Executar do Windows pede o cartão com o comando,** como um terminal. Ela é do Explorador de Arquivos, e um
+  "sempre" dado às pastas valia também para ela.
+- **Mais terminais reconhecidos,** como o PowerShell ISE, o Git Bash, o WSL e o PuTTY. Neles, o que vai ser digitado sempre
+  aparece antes, e "sempre" não vale.
 
 ## 0.4.6
 
@@ -77,15 +41,6 @@
 - **Salva a planilha por cima,** sempre com cartão, e só diz que salvou se o Excel confirmar.
 - **Atualização de vários minutos não trava a conversa:** ele diz que continua, e avisa quando terminou.
 - **Ler a janela do Excel ficou curto.** As células não vêm mais repetidas junto com os botões.
-
-## Piko para celular 0.1.0
-
-- **Um Piko para Android,** que usa os aplicativos pelo toque: banco, WhatsApp, câmera, arquivos e o que mais houver.
-- **Pix:** ele preenche e confere, e para no cartão. Só o seu dedo autoriza, e a senha é sempre com você.
-- **Mensagem do seu jeito:** acha o contato, escreve e espera o seu "pode enviar".
-- **Foto e arquivo:** tira a foto, acha o documento, envia ou manda para a lixeira, de onde dá para recuperar.
-- **Gemini, Claude ou NVIDIA,** com a sua chave. A da NVIDIA é grátis para testar, só lê texto e não serve para o banco.
-- **Banco que se protege:** percebe quando não vê a tela, e pode copiar a chave e se desligar para você terminar.
 
 ## 0.4.4
 

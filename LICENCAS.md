@@ -16,6 +16,7 @@
 | [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) e [PDFium](https://pdfium.googlesource.com/pdfium/) (Google) | ler PDF | Apache-2.0 e BSD-3-Clause |
 | [Pillow](https://python-pillow.org) | reduzir a imagem da tela | MIT-CMU |
 | [segno](https://github.com/heuer/segno) | desenhar o QR code do celular | BSD-3-Clause |
+| [openSkydive](https://github.com/ThinkFlowLab/openSkydive) (ThinkFlowLab) | nomes de programas de terminal | Apache-2.0 |
 | [Gabarito](https://github.com/naipefoundry/gabarito) (Naipe Foundry) | letra da página do projeto | OFL 1.1 |
 
 Os modelos de voz do computador não vão no instalador. São baixados na primeira vez que o microfone é ligado.

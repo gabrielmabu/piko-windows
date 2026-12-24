@@ -38,7 +38,7 @@ from ..tela import Botao, Campo, Tela
 from ..texto import normalizar, numeros
 from . import lugares
 from .aprendiz import Olheiro, controle_em
-from .mesa import NAVEGADORES, TERMINAIS
+from .mesa import NAVEGADORES
 from .mudancas import Folha
 
 ABRE = 10  # segundos para a janela do passo seguinte aparecer
@@ -540,7 +540,7 @@ class Ensino:
         self.em_uso[programa] = j["id"]
         if programa in lugares.DE_DOCUMENTO and (documento := _documento(j, programa)):
             self.documentos[programa] = {normalizar(documento)}
-        if programa not in TERMINAIS:  # ela abriu isto na aula e mandou repetir: gravar e enviar é que pedem cartão
+        if not self._de_comando(j):  # ela abriu isto na aula e mandou repetir: gravar e enviar é que pedem cartão
             self.licencas[j["id"]] = time.monotonic()
         return {"aberto": True, "janela": self._apelido(j["id"]), "titulo": j.get("title", "")}
 

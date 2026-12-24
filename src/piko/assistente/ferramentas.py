@@ -54,7 +54,6 @@ from .mesa import (
     NAVEGADORES,
     TECLAS_COM_LICENCA,
     TECLAS_F,
-    TERMINAIS,
     Coberto,
     Mesa,
     celula_do_cursor,
@@ -852,7 +851,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
                 self.vez.terminei()
                 j = novas[0]
                 # Duas de uma vez: uma pode ser de outro programa. E terminal e navegador perguntam por conta própria.
-                if com_licenca and len(novas) == 1 and self._programa(j) not in TERMINAIS | NAVEGADORES:
+                if com_licenca and len(novas) == 1 and not self._de_comando(j) and self._programa(j) not in NAVEGADORES:
                     self.licencas[j["id"]] = time.monotonic()
                 return {"aberto": True, "janela": self._apelido(j["id"]), "titulo": j["title"]}
         return {"aberto": True, "aviso": "não apareceu janela nova. Veja em listar_janelas se já estava aberto"}
@@ -1383,7 +1382,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
     def _basta_a_licenca(self, j: dict, tela: Tela, teclas: str) -> bool:
         """Teclas de efeito conhecido. O que pode gravar, enviar ou executar pede cartão próprio."""
         programa = self._programa(j)
-        if teclas not in TECLAS_COM_LICENCA or programa in TERMINAIS:
+        if teclas not in TECLAS_COM_LICENCA or self._de_comando(j):
             return False
         if teclas in TECLAS_F:
             return tela.pagina or programa == "excel"

@@ -37,7 +37,13 @@ GRAVAM = set(PERIGOSOS) | {
 }  # fmt: skip
 LIGA_MACRO = {"habilitar conteudo", "enable content", "habilitar macros", "enable macros"}  # roda o que vem no arquivo
 COFRES = {"1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "credentialuibroker"}
-TERMINAIS = {"cmd", "powershell", "pwsh", "windowsterminal", "conhost", "wt", "bash", "regedit", "mmc", "ssh"}
+# Onde texto é comando. Os nomes de outros terminais vieram do openSkydive (runs_commands_fixed.py, Apache-2.0).
+TERMINAIS = {
+    "cmd", "powershell", "powershell_ise", "pwsh", "windowsterminal", "openconsole", "conhost", "wt", "bash", "git bash",
+    "wsl", "ubuntu", "debian", "kali linux", "mintty", "putty", "conemu", "conemu64", "alacritty", "wezterm gui", "tabby",
+    "hyper", "mobaxterm", "regedit", "mmc", "ssh",
+}  # fmt: skip
+EXECUTAR = {"executar", "run"}  # a janela do Windows + R
 NAVEGADORES = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium", "google-chrome", "arc"}
 # Estes contam tudo à acessibilidade: ler também a imagem só gastaria tempo.
 CONTAM_TUDO = NAVEGADORES | {"excel", "winword", "powerpnt", "outlook", "olk", "onenote", "explorer"}
@@ -339,6 +345,13 @@ class Mesa:
     def _programa(j: dict) -> str:
         return normalizar(PureWindowsPath(j.get("app_name", "")).stem)
 
+    def _executar(self, j: dict) -> bool:
+        """A janela Executar é do Explorador, como as pastas, mas o que se escreve nela roda."""
+        return self._programa(j) == "explorer" and normalizar(j.get("title", "")) in EXECUTAR
+
+    def _de_comando(self, j: dict) -> bool:
+        return self._programa(j) in TERMINAIS or self._executar(j)
+
     def _nossa(self, j: dict) -> bool:
         """Mascote, balão e outra cópia do Piko não contam. Um site chamado Piko conta."""
         programa = self._programa(j)
@@ -354,11 +367,15 @@ class Mesa:
 
     def _licenca(self, j: dict) -> None:
         agora, programa = time.monotonic(), self._programa(j)
-        tem = programa in self.liberados or self._com_licenca(j["id"]) or self._aberta_por_uma_com_licenca(j)
+        tem = (
+            (programa in self.liberados and not self._executar(j))
+            or self._com_licenca(j["id"])
+            or self._aberta_por_uma_com_licenca(j)
+        )
         if not tem:
             vale = "esta janela e as que ela abrir por cima, até o fim deste pedido"
             detalhes = [("Janela", j.get("title", "")), ("Vale para", vale)]
-            sempre = "" if programa in TERMINAIS else programa
+            sempre = "" if self._de_comando(j) else programa
             decisao = self.autorizar("Usar o mouse e o teclado nesta janela?", detalhes, sempre)
             if not decisao:
                 raise NaoDeu("a pessoa não autorizou o uso do mouse e do teclado")
@@ -373,7 +390,7 @@ class Mesa:
     def _aberta_por_uma_com_licenca(self, j: dict) -> bool:
         """O “Salvar como” que a janela autorizada abriu, e que a trava até fechar. Outra janela do mesmo programa, solta
         ao lado dela, pergunta: no navegador, seria outro site."""
-        if self._programa(j) in TERMINAIS or not any(map(self._com_licenca, self.licencas)):
+        if self._de_comando(j) or not any(map(self._com_licenca, self.licencas)):
             return False
         donas = [k["id"] for k in self.mao.janelas() if self._abriu(k, j)]
         return any(self._com_licenca(d) and bloqueada(d) for d in donas) and not bloqueada(j["id"])
@@ -913,7 +930,7 @@ class Mesa:
 
     def _conferir_terminal(self, j: dict, texto: str) -> None:
         """Num terminal, texto é comando: a pessoa lê antes, sempre."""
-        if self._programa(j) not in TERMINAIS:
+        if not self._de_comando(j):
             return
         if not self.autorizar("Digitar isto no terminal?", [("Janela", j["title"]), ("Texto", texto)]):
             raise NaoDeu("a pessoa não autorizou")
