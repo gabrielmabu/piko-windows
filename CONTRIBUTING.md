@@ -1,7 +1,7 @@
 # Contribuir com o Piko
 
 O jeito mais útil de ajudar é testar com o seu programa e contar o que aconteceu. Abra uma
-[issue](https://github.com/gabrielmabu/piko/issues) com o nome do programa, o que você pediu, o que ele fez e o texto de
+[issue](https://github.com/gabrielmabu/piko-windows/issues) com o nome do programa, o que você pediu, o que ele fez e o texto de
 **Ajustes > Copiar diagnóstico**. A opção **com o histórico** ajuda mais, porque mostra cada passo. Tire nomes de clientes
 e qualquer dado da empresa antes de enviar.
 
@@ -28,7 +28,3 @@ set SAIDA=%TEMP%\grade.json
 python tests\e2e\grade.py
 python tests\e2e\navegador.py "C:\Program Files\Google\Chrome\Application\chrome.exe"
 ```
-
-## Piko para celular
-
-Fica em `celular/`, em Kotlin, com as mesmas regras. Como montar e testar está no [LEIA-ME dele](celular/README.md).

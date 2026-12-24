@@ -3,11 +3,6 @@ name: IA de verdade
 on:
   workflow_dispatch:
     inputs:
-      onde:
-        description: Qual Piko medir. No celular valem só o serviço e os casos
-        type: choice
-        options: [computador, celular]
-        default: computador
       servico:
         description: De quem é a chave
         type: choice
@@ -17,7 +12,7 @@ on:
         description: "Modelos desse serviço, separados por espaço. Com a NVIDIA, juntos mostra o que iria para o Gemini"
         default: Gemini
       casos:
-        description: "Só estes: prova decisao prova_de_olho prova_de_pressa exportar pedidos licoes cliques grade arquivos sala. No celular: pix saldo golpe mensagem... Vazio mede tudo"
+        description: "Só estes: prova decisao prova_de_olho prova_de_pressa exportar pedidos licoes cliques grade arquivos sala. Vazio mede tudo"
         default: ""
       limite:
         description: Segundos por resposta, para não esperar modelo lento. Vazio espera
@@ -29,7 +24,6 @@ env:
   PYTHONUNBUFFERED: "1"
 jobs:
   medir:
-    if: inputs.onde != 'celular'
     # A prova usa uma tela simulada, e o Linux começa mais rápido.
     runs-on: ${{ (startsWith(inputs.casos, 'prova') || inputs.casos == 'decisao') && 'ubuntu-24.04' || 'windows-latest' }}
     environment: ${{ inputs.servico == 'nvidia' && 'NVIDIA_API_KEY' || 'GEMINI_API_KEY' }}  # onde está cada chave
@@ -55,30 +49,3 @@ jobs:
           MODELOS: ${{ inputs.modelos }}
           CASOS: ${{ inputs.casos }}
           LIMITE: ${{ inputs.limite }}
-
-  celular:
-    if: inputs.onde == 'celular'
-    runs-on: ubuntu-24.04
-    environment: ${{ inputs.servico == 'nvidia' && 'NVIDIA_API_KEY' || 'GEMINI_API_KEY' }}
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v5
-      - name: Monta os aplicativos e liga o celular de teste
-        run: |
-          export JAVA_HOME=$JAVA_HOME_21_X64
-          sudo chmod 666 /dev/kvm
-          sudo apt-get update -q && sudo apt-get install -yq libpulse0 libnss3 libxkbfile1
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          (cd celular && ./gradlew --no-daemon -q :app:assembleDebug :mentira:assembleDebug)
-          celular/testes/emulador.sh 36
-      - name: Mede
-        run: python3 celular/testes/ia_real.py celular "$SERVICO" $CASOS
-        env:
-          IA_CHAVE: ${{ inputs.servico == 'nvidia' && secrets.NVIDIA_API_KEY || secrets.GEMINI_API_KEY }}
-          SERVICO: ${{ inputs.servico }}
-          CASOS: ${{ inputs.casos }}
-          FOTOS: fotos
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: fotos-da-ia, path: fotos, if-no-files-found: ignore }

@@ -18,12 +18,6 @@
 | [segno](https://github.com/heuer/segno) | desenhar o QR code do celular | BSD-3-Clause |
 | [Gabarito](https://github.com/naipefoundry/gabarito) (Naipe Foundry) | letra da página do projeto | OFL 1.1 |
 
-No [Piko para celular](celular/README.md) vão só o [Kotlin](https://github.com/JetBrains/kotlin), o
-[kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) (JetBrains) e o
-[Conscrypt](https://github.com/google/conscrypt) (Google), que faz a conexão segura do pareamento por Wi-Fi. Os três são
-Apache-2.0. O Conscrypt leva dentro o [BoringSSL](https://boringssl.googlesource.com/boringssl/) (Google), Apache-2.0 e
-ISC. Ouvir e falar ficam por conta do Android.
-
 Os modelos de voz do computador não vão no instalador. São baixados na primeira vez que o microfone é ligado.
 
 As bibliotecas do Qt ficam em arquivos separados na pasta do programa e podem ser trocadas por outra versão, como pede a

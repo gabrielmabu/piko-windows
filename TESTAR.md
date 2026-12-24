@@ -3,7 +3,7 @@
 Leva uns 40 minutos. Dá para seguir sozinho ou com a ajuda do Claude: cole nele o texto abaixo, ou só esta frase, se
 ele tiver acesso à internet:
 
-> Leia https://raw.githubusercontent.com/gabrielmabu/piko/main/TESTAR.md e me guie no teste, um passo por vez.
+> Leia https://raw.githubusercontent.com/gabrielmabu/piko-windows/main/TESTAR.md e me guie no teste, um passo por vez.
 
 ---
 
@@ -12,7 +12,7 @@ que aconteceu antes de seguir. Se você puder usar este computador, faça o que 
 
 ## O que é
 
-O Piko é um assistente de voz aberto para Windows: https://github.com/gabrielmabu/piko. Ele lê a tela dos programas,
+O Piko é um assistente de voz aberto para Windows: https://github.com/gabrielmabu/piko-windows. Ele lê a tela dos programas,
 preenche, clica e aprende com o que a pessoa mostra. Antes de salvar, enviar ou apagar, abre um cartão e espera o sim.
 
 É a versão 0.3, experimental. Já funcionou num Windows de verdade com programas de teste. Falta saber como se sai com
@@ -28,8 +28,8 @@ sistemas de empresa, com o Excel instalado e com um microfone comum. É isso que
 
 ## 1. Instalar
 
-1. Baixar o instalador em https://github.com/gabrielmabu/piko/releases. Se ainda não houver versão lá: em
-   https://github.com/gabrielmabu/piko/actions/workflows/ci.yml, com login no GitHub, abrir a execução mais recente com
+1. Baixar o instalador em https://github.com/gabrielmabu/piko-windows/releases. Se ainda não houver versão lá: em
+   https://github.com/gabrielmabu/piko-windows/actions/workflows/ci.yml, com login no GitHub, abrir a execução mais recente com
    ✓, descer até **Artifacts**, baixar **Piko-instalador** e extrair o .zip.
 2. Abrir. No aviso do Windows: **Mais informações > Executar assim mesmo**. Não pede administrador.
 3. Em "Como eu vou pensar?", escolher a IA e colar a chave. Esperado: "Tudo certo com a chave!".

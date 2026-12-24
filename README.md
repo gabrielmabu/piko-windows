@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/imagens/icone.png" width="120" alt=""></p>
 <h1 align="center">Piko</h1>
 <p align="center">Fale o que precisa. Ele usa o computador.<br>Assistente de voz aberto e em português para Windows.</p>
-<p align="center"><a href="https://github.com/gabrielmabu/piko/releases/latest"><b>Baixar para Windows</b></a> · <a href="https://gabrielmabu.github.io/piko/">Página do projeto</a></p>
+<p align="center"><a href="https://github.com/gabrielmabu/piko-windows/releases/latest"><b>Baixar para Windows</b></a></p>
 
 ![O Piko ouve um pedido, preenche a tela de vendas, mostra o cartão de autorização e salva](docs/imagens/demo.gif)
 
@@ -13,7 +13,7 @@ estão no computador. Antes de salvar, enviar, comprar ou apagar, ele mostra um 
 
 > **Versão experimental (0.4).** Comece por um ambiente de teste do seu sistema, com dados que possam ser corrigidos.
 
-**No celular:** há um [Piko para Android](celular/README.md), também experimental, que abre o banco e prepara o Pix,
+**No celular:** há um [Piko para Android](https://github.com/gabrielmabu/piko), em outro repositório, também experimental, que abre o banco e prepara o Pix,
 escreve no WhatsApp, tira foto e apaga arquivo. Ele não mexe no computador: para isso, veja
 [Falar pelo celular](#falar-pelo-celular).
 
@@ -76,7 +76,7 @@ nem menu que só abre com o mouse parado em cima.
 
 ## Instalar
 
-1. Baixe o **Piko-instalador.exe** em [Releases](https://github.com/gabrielmabu/piko/releases/latest) e abra.
+1. Baixe o **Piko-instalador.exe** em [Releases](https://github.com/gabrielmabu/piko-windows/releases/latest) e abra.
    O programa ainda não é assinado, então o Windows avisa: **Mais informações > Executar assim mesmo**. Não pede senha
    de administrador.
 2. Escolha a IA e cole a sua chave na janela que abre. Ela fica no cofre do Windows.
@@ -215,7 +215,6 @@ a IA olhar a imagem, e você autoriza.
 src/piko/                 leitura da tela, preenchimento, Excel, planilhas
 src/piko/assistente/      mascote, voz, conversa com a IA, permissões
 tests/e2e/                testes com programas de verdade, no Windows e no Linux
-celular/                  o Piko para Android, em Kotlin
 ```
 
 ### Piko e Skydive
@@ -250,7 +249,7 @@ medição é à parte, só quando alguém manda (`tests/e2e/ia_real.py`), e usa 
 
 As ferramentas de rotina do Excel já rodaram, acompanhadas, numa planilha de verdade com 264 mil linhas. Ainda não foi
 testado com contas reais de WhatsApp, Instagram, Gmail e Outlook nem com ERPs do mercado. Quer ajudar? O [roteiro de teste](TESTAR.md) leva uns 40 minutos. Depois,
-[conte como foi](https://github.com/gabrielmabu/piko/issues).
+[conte como foi](https://github.com/gabrielmabu/piko-windows/issues).
 
 ## Limites de hoje
 
@@ -258,7 +257,7 @@ testado com contas reais de WhatsApp, Instagram, Gmail e Outlook nem com ERPs do
 - Se o sistema roda como administrador, o Piko precisa rodar também.
 - A voz às vezes troca uma palavra. Confira nomes e números no cartão.
 - O celular só alcança o computador na mesma rede, e com o Windows desbloqueado.
-- Este programa é só para Windows. No Linux, ele serve para desenvolver. O [Piko para Android](celular/README.md) é outro,
+- Este programa é só para Windows. No Linux, ele serve para desenvolver. O [Piko para Android](https://github.com/gabrielmabu/piko) é outro,
   e usa os aplicativos do próprio celular.
 
 ## Desenvolver

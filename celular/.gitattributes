@@ -1,2 +1,0 @@
-# O Windows só lê direito um .cmd com as quebras de linha dele.
-*.cmd -text
