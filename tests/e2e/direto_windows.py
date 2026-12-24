@@ -306,7 +306,7 @@ def na_pagina(navegador):
 
 def ocupar():
     """Um computador em que quase não sobra vez para o navegador."""
-    laco = "import time\nwhile 1:\n t = time.perf_counter() + 0.09\n while time.perf_counter() < t: pass\n time.sleep(0.01)"
+    laco = "from time import *\nwhile 1:\n t = perf_counter() + 0.09\n while perf_counter() < t: pass\n sleep(0.01)"
     acima = subprocess.ABOVE_NORMAL_PRIORITY_CLASS
     return [subprocess.Popen([sys.executable, "-c", laco], creationflags=acima) for _ in range(os.cpu_count())]
 
