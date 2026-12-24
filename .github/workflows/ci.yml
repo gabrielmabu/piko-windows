@@ -130,7 +130,7 @@ jobs:
           iscc /Q instalador\piko.iss; if ($LASTEXITCODE) { exit 1 }
           Compress-Archive dist\Piko Piko-portatil.zip
           Get-FileHash Piko-instalador.exe, Piko-portatil.zip | Format-List
-      - name: Instala, abre, conversa com o conector e desinstala
+      - name: Instala, abre, conversa com o conector, atualiza por cima e desinstala
         shell: pwsh
         run: |
           Start-Process .\Piko-instalador.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
@@ -151,6 +151,13 @@ jobs:
           $pagina = (Invoke-WebRequest http://127.0.0.1:7456/ -UseBasicParsing).Content
           if ($pagina -notmatch '<title>Piko</title>') { Write-Error "A página do celular não abriu"; exit 1 }
           Write-Output "A página do celular abriu"
+          # Por cima, com o Piko aberto, como quem atualiza: fecha o de antes e não mexe nos ajustes.
+          Start-Process .\Piko-instalador.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          if (-not $app.HasExited) { Write-Error "O Piko de antes continuou aberto"; exit 1 }
+          $ajustes = Get-Content "$env:APPDATA\piko\assistente.json" -Raw | ConvertFrom-Json
+          if (-not $ajustes.celular) { Write-Error "A atualização perdeu os ajustes"; exit 1 }
+          $versao = & "$casa\piko-terminal.exe" --versao; if ($LASTEXITCODE) { exit 1 }
+          Write-Output "Atualizou por cima: $versao"
           Start-Process "$casa\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
           Start-Sleep 4
           if (Test-Path "$casa\Piko.exe") { Write-Error "A desinstalação deixou o programa"; exit 1 }
