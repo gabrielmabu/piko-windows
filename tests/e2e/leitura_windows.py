@@ -17,6 +17,8 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
+from navegadores import comando  # noqa: E402
+
 from piko import direto, leitura  # noqa: E402
 from piko.mao import ErroMao, Mao  # noqa: E402
 from piko.tela import ler  # noqa: E402
@@ -26,6 +28,11 @@ ESTADOS = {"disabled", "secure", "offscreen", "focused", "checked", "indetermina
 ESTADOS |= {"selected", "readonly"}  # os que o Piko usa
 LADOS = ("x", "y", "width", "height")
 DA_JANELA = ("id", "title", "app_name", "pid", "bounds", "is_focused", "minimized")
+PAGINAS = {  # o título, os campos e os botões de cada uma
+    "/": ("Piko Teste Web", ["Cliente"], ["Salvar pedido"]),
+    "/listas": ("Execução de Scripts", ["Período"], []),
+    "/relatorio": ("Piko Relatório", [], ["Exportar"]),
+}
 mao, programas, problemas, pedidos = Mao(), [], [], []
 chamar = mao.chamar
 mao.chamar = lambda *a, **resto: pedidos.append(" ".join(a[:2])) or chamar(*a, **resto)
@@ -146,9 +153,8 @@ class H(BaseHTTPRequestHandler):
 
 
 def navegador(caminho, titulo):
-    opcoes = [f"--user-data-dir={tempfile.mkdtemp()}", "--no-first-run", "--no-default-browser-check", "--disable-sync"]
-    opcoes += ["--disable-background-networking", "--window-size=1200,760", "--window-position=20,20"]
-    programas.append(subprocess.Popen([sys.argv[1], *opcoes, f"http://127.0.0.1:{servidor.server_port}{caminho}"]))
+    endereco = f"http://127.0.0.1:{servidor.server_port}{caminho}"
+    programas.append(subprocess.Popen(comando(sys.argv[1], endereco, (20, 20, 1200, 760))))
     id_ = esperar_janela(titulo)
     primeira, levou = medido(lambda: ler(mao.arvore(id_)))  # ele ainda dorme: quem lê é o agent-desktop, e o acorda
     print(f"\na primeira leitura de {caminho} levou {levou:.0f} ms e trouxe {len(primeira.botoes)} botões", flush=True)
@@ -156,9 +162,17 @@ def navegador(caminho, titulo):
     return id_
 
 
-def pagina(caminho, titulo):
+def pagina(caminho, titulo, campos, botoes):
+    """A mesma página dá os mesmos campos e botões em qualquer navegador."""
     id_ = navegador(caminho, titulo)
-    comparar(f"página {caminho}", id_)
+    tela = comparar(f"página {caminho}", id_)
+    achados = [c.rotulo for c in tela.campos], [b.rotulo for b in tela.botoes]
+    conferir(f"os campos de {caminho}", achados[0] == campos, str(achados[0]))
+    conferir(f"os botões de {caminho}", achados[1] == botoes, str(achados[1]))
+    conferir(f"o endereço de {caminho}", tela.pagina and tela.site.endswith(caminho), f"{tela.site} {tela.endereco}")
+    if not tela.pagina:
+        for parte in achatar(mao.arvore(id_)["tree"]):
+            print("   ", " " * parte[0], parte[1:], flush=True)
     return id_
 
 
@@ -198,7 +212,7 @@ class Aberta:
         return next(c for c in self.tela.campos if c.rotulo == nome)
 
     def endereco(self, nome):
-        return next(ref for ref, quem in self.partes.items() if quem[1] == nome)
+        return next(ref for ref, quem in self.partes.items() if nome in quem[1:3])  # a senha só tem o código
 
     def faz(self, o_que, nome, *dados):
         """Só com o que é nosso. E a janela de trás continua atrás."""
@@ -322,9 +336,8 @@ try:
     rodar(powershell, "antigo_windows.ps1", "Sistema Comercial")
     rodar(do_windows)
     rodar(janelas)
-    rodar(pagina, "/", "Piko Teste Web")
-    rodar(pagina, "/listas", "Execução de Scripts")
-    rodar(pagina, "/relatorio", "Piko Relatório")
+    for caminho, dados in PAGINAS.items():
+        rodar(pagina, caminho, *dados)
     rodar(pagina_grande)
 finally:
     for p in programas:

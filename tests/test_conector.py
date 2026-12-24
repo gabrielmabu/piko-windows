@@ -63,7 +63,9 @@ def test_pedido_desconhecido_responde_e_aviso_nao():
     assert {"excel_achar", "excel_copiar", "excel_salvar"} <= {f["name"] for f in ferramentas}
     assert ferramentas[0]["name"] == "fazer_varios" and "passos" in ferramentas[0]["inputSchema"]["properties"]
     inicio = conversar({"id": 3, "method": "initialize"})[1][0]["result"]
-    assert "fazer_varios" in inicio["instructions"]
+    assert "fazer_varios" in inicio["instructions"] and "seguir_licao" in inicio["instructions"]
+    (listar,) = (f for f in ferramentas if f["name"] == "listar_janelas")
+    assert "tarefas que a pessoa já ensinou" in listar["description"] and "já vem" not in listar["description"]
 
 
 def test_cartao_demorado_nao_estoura_o_prazo_do_claude():

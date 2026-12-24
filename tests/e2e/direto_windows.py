@@ -74,6 +74,8 @@ if sys.argv[1:2] == ["--janela"]:
     a_janela(sys.argv[2])
     sys.exit()
 
+from navegadores import comando  # noqa: E402
+
 from piko import direto  # noqa: E402
 from piko.executor import ler_janela  # noqa: E402
 from piko.mao import Mao  # noqa: E402
@@ -116,6 +118,7 @@ def medir(nome, fazer, vezes=5):
 
 
 def tapar():
+    mao.janela("restore", tampa)
     mao.trazer_para_frente(tampa)
     time.sleep(0.3)
 
@@ -228,9 +231,8 @@ class H(BaseHTTPRequestHandler):
 
 def da_pagina(navegador):
     recebidos.clear()
-    opcoes = [f"--user-data-dir={tempfile.mkdtemp()}", "--no-first-run", "--no-default-browser-check", "--disable-sync"]
-    opcoes += ["--disable-background-networking", "--window-size=900,600", "--window-position=80,80"]
-    programas.append(subprocess.Popen([navegador, *opcoes, f"http://127.0.0.1:{servidor.server_port}/"]))
+    endereco = f"http://127.0.0.1:{servidor.server_port}/"
+    programas.append(subprocess.Popen(comando(navegador, endereco, (80, 80, 900, 600))))
     j = janela("Piko Direto")
     esperar(lambda: ler_janela(mao, j).botao("Salvar pedido"))
     tapar()
@@ -254,7 +256,9 @@ def da_pagina(navegador):
 
     conferir("não trouxe o navegador para a frente", u.GetForegroundWindow() == na_frente)
 
+    mao.janela("minimize", tampa)  # o navegador deixa para depois o que ninguém vê
     mao.trazer_para_frente(j)  # o cursor é para digitar, e quem digita já trouxe a janela
+    time.sleep(0.5)
     c = campos["Cliente"]
     meio, caixa = (c.x + c.largura / 2, c.meio), (c.x, c.y, c.largura, c.altura)
     conferir("não põe o cursor se o nome é outro", not direto.focar(j, *meio, "Fornecedor", caixa))

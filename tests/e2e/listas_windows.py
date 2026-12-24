@@ -9,7 +9,6 @@ import json
 import re
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from functools import partial
@@ -18,6 +17,8 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
+from navegadores import comando  # noqa: E402
+
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
 from piko.mao import Mao  # noqa: E402
 
@@ -31,15 +32,9 @@ class Quieto(SimpleHTTPRequestHandler):
 
 servidor = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quieto, directory=str(AQUI)))
 threading.Thread(target=servidor.serve_forever, daemon=True).start()
-opcoes = [f"--user-data-dir={tempfile.mkdtemp()}", "--no-first-run", "--no-default-browser-check", "--disable-sync"]
-opcoes += ["--disable-features=Translate,AutofillServerCommunication,OptimizationHints,MediaRouter"]
-if sys.platform == "linux":
-    opcoes += ["--no-sandbox", "--force-renderer-accessibility", "--window-size=1200,900", "--window-position=20,20"]
-else:
-    opcoes += ["--start-maximized"]
 endereco = f"http://127.0.0.1:{servidor.server_port}/listas.html"
 programa = sys.argv[1] if len(sys.argv) > 1 else r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-navegador = subprocess.Popen([programa, *opcoes, endereco], stderr=subprocess.DEVNULL)
+navegador = subprocess.Popen(comando(programa, endereco), stderr=subprocess.DEVNULL)
 f = Ferramentas(Mao(), lambda titulo, detalhes, sempre="": True)
 problemas = []
 

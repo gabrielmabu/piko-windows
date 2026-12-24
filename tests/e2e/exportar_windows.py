@@ -21,6 +21,8 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
+from navegadores import comando  # noqa: E402
+
 from piko import direto  # noqa: E402
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
 from piko.mao import Mao  # noqa: E402
@@ -56,13 +58,6 @@ def autorizar(titulo, detalhes, sempre=""):
 
 servidor = ThreadingHTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=servidor.serve_forever, daemon=True).start()
-opcoes = [f"--user-data-dir={tempfile.mkdtemp()}", "--no-first-run", "--no-default-browser-check", "--disable-sync"]
-opcoes += ["--disable-background-networking", "--disable-component-update", "--disable-default-apps"]
-opcoes += ["--disable-features=Translate,AutofillServerCommunication,OptimizationHints,MediaRouter"]
-if sys.platform == "linux":
-    opcoes += ["--no-sandbox", "--force-renderer-accessibility", "--window-size=1200,760", "--window-position=20,20"]
-else:
-    opcoes += ["--start-maximized"]
 f = Ferramentas(Mao(), autorizar, avisar=lambda t: print("  aviso:", t))
 f.pode_ver = lambda: True
 abertos, diretos, com_o_mouse = [], [], []
@@ -251,7 +246,7 @@ def exportar(demora):
     cartoes.clear()
     linhas.clear()
     endereco = f"http://127.0.0.1:{servidor.server_port}/?demora={demora}&resposta=1200"
-    abertos.append(subprocess.Popen([sys.argv[1], *opcoes, endereco]))
+    abertos.append(subprocess.Popen(comando(sys.argv[1], endereco)))
     j = esperar(lambda: pagina_pronta(f"Piko Relatório {demora}"), 60)
     assert j, "a página não abriu"
 

@@ -597,7 +597,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             f.para_onde = self._para_onde
             guardar_em = None if self.conector else self._arquivo_de_avisos()
             f.avisos = Avisos(self.aviso.emit, f._escrito_em, guardar_em, lambda: self.ocupado)
-            f.liberar = self._liberar
+            f.liberar, f.sem_pedido = self._liberar, self.conector
             f.falar, f.mostrar_lugar, f.acompanhar = self._falar, self.mostrar_lugar, self.acompanhar
             f.conferir_aula, f.andou = self.conferir_aula, self.licao_andou.emit
             f.contar, f.fez, f.fazendo = self.relato.ferramenta, self.fez.emit, self.passo.emit

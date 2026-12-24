@@ -835,7 +835,10 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
             for j in self.mao.janelas()
             if j.get("title") and not self._nossa(j)
         ]
-        return {"janelas": janelas[:25], "perfis": self._perfis()}
+        saida = {"janelas": janelas[:25], "perfis": self._perfis()}
+        if self.sem_pedido and (tarefas := self.todas_as_tarefas()):
+            saida["tarefas_ensinadas"] = tarefas
+        return saida
 
     def _abrir_programa(self, nome: str) -> dict:
         limpo = normalizar(nome)

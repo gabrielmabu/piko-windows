@@ -1036,6 +1036,11 @@ def test_cartao_sem_resposta_fecha_e_nao_vira_sim(no_claude, monkeypatch):
     assert a.autorizar("Salvar a planilha por cima?", [], "salvar x.xlsx") == "sempre"
 
 
+def test_so_o_que_o_claude_abre_mostra_todas_as_tarefas(app, no_claude):
+    app.mao = no_claude.mao
+    assert no_claude._ferramentas().sem_pedido and not app._ferramentas().sem_pedido
+
+
 def test_sempre_tirado_em_ajustes_volta_a_perguntar_em_todos(app, no_claude):
     no_claude._ferramentas().liberar("salvar R:\\Vendas.xlsx")
     assert "salvar R:\\Vendas.xlsx" in no_claude._ferramentas().liberados

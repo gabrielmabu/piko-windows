@@ -10,7 +10,7 @@ import pytest
 from arvores import arvore, campo, no, texto
 
 pytest.importorskip("numpy")
-from piko.assistente import aprendiz, ensino  # noqa: E402
+from piko.assistente import aprendiz, combinados, ensino  # noqa: E402
 from piko.assistente.agente import Agente  # noqa: E402
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
 from piko.licoes import Licoes, Lugar  # noqa: E402
@@ -247,6 +247,87 @@ def test_repete_com_outro_valor_e_pede_o_cartao(sala):
     assert not erro, saida
     assert erp.salvos[-1]["Número"] == "9981" and erp.salvos[-1]["Vendedor"] == "Ana"
     assert any("f10" in titulo for titulo, *_ in cartoes)  # gravar continua com a pessoa
+
+
+@pytest.fixture
+def pelo_claude(sala):
+    """(erp, ferramentas, cartões, seguir, autorizar), já com a baixa ensinada. Aqui o Piko não vê o pedido."""
+    erp, f, cartoes, ensinar, autorizar = sala
+    ensinar("dar baixa no boleto 4512", baixa)
+    f.sem_pedido, f.permitidos = True, []
+    f.liberar = f.permitidos.append
+    cartoes.clear()
+
+    def seguir(licao="como-dar-baixa-no-boleto", numero="9981", do_passo=1):
+        valores = [{"campo": "Número", "valor": numero}] if numero else []
+        return f.usar("seguir_licao", {"licao": licao, "valores": valores, "do_passo": do_passo})
+
+    return erp, f, cartoes, seguir, autorizar
+
+
+FAZER = "Fazer a tarefa “dar baixa no boleto”?"
+
+
+def test_pelo_aplicativo_do_claude_a_tarefa_vem_na_lista_e_o_nome_basta(pelo_claude):
+    """Ele recebia a ferramenta, mas nunca ficava sabendo das tarefas: nenhuma podia ser seguida."""
+    erp, f, cartoes, seguir, _ = pelo_claude
+    (tarefa,) = json.loads(f.usar("listar_janelas", {})[0])["tarefas_ensinadas"]
+    assert (tarefa["licao"], tarefa["tarefa"]) == ("como-dar-baixa-no-boleto", "dar baixa no boleto")
+    assert tarefa["muda"] == ["Número"] and tarefa["sempre"] == {"Vendedor": "Ana"}
+    f.codigos.clear()  # outra conversa, noutro dia, sem listar antes
+    for n, nome in enumerate((tarefa["licao"], "Dar baixa no boleto"), 9981):
+        saida, erro = seguir(nome, str(n))
+        assert not erro and json.loads(saida)["feito"], saida
+        assert erp.salvos[-1]["Número"] == str(n) and erp.salvos[-1]["Vendedor"] == "Ana"
+    assert [titulo for titulo, *_ in cartoes].count(FAZER) == 2
+    assert dict(cartoes[0][1])["Número"] == "9981" and "f10" in cartoes[1][0]  # e gravar continua com a pessoa
+    f.sem_pedido = False
+    assert "tarefas_ensinadas" not in json.loads(f.usar("listar_janelas", {})[0])
+
+
+def test_pelo_aplicativo_do_claude_sem_o_sim_nada_acontece(pelo_claude):
+    erp, f, cartoes, seguir, autorizar = pelo_claude
+    antes = list(erp.cliques), len(erp.salvos)
+    autorizar.resposta = False
+    saida, erro = seguir()
+    assert erro and "não autorizou" in saida and [t for t, *_ in cartoes] == [FAZER]
+    saida, erro = seguir(do_passo=3)  # nem começando do meio
+    assert erro and "não autorizou" in saida and len(cartoes) == 2
+    for nome, numero, dito in (("excluir tudo", "1", "não ensinou"), ("dar baixa no boleto", "", "falta o valor")):
+        saida, erro = seguir(nome, numero)
+        assert erro and dito in saida and len(cartoes) == 2  # não abre cartão à toa
+    assert (erp.cliques, len(erp.salvos)) == antes and not f.permitidos
+
+
+def test_o_sempre_vale_para_a_tarefa_como_ela_era(pelo_claude):
+    erp, f, cartoes, seguir, autorizar = pelo_claude
+    autorizar.resposta = lambda titulo: "sempre" if titulo == FAZER else True
+    assert not seguir()[1]
+    titulo, linhas, chave = cartoes[0]
+    assert titulo == FAZER and "Gravar e enviar continuam com cartão" in dict(linhas)["Com “sempre”"]
+    assert f.permitidos == [chave] and combinados.nome(chave) == "fazer a tarefa “dar baixa no boleto”"
+    cartoes.clear()
+    assert not seguir(numero="7")[1] and erp.salvos[-1]["Número"] == "7"
+    assert not any(titulo == FAZER for titulo, *_ in cartoes) and "f10" in cartoes[0][0]
+    (licao,) = f.licoes.lista
+    f.licoes._mudar(licao, passos=licao.passos[1:])
+    cartoes.clear()
+    autorizar.resposta = False
+    assert seguir()[1] and cartoes[0][0] == FAZER  # os passos agora são outros
+
+
+def test_a_que_parou_no_meio_continua_sem_perguntar_de_novo(pelo_claude, monkeypatch):
+    erp, f, cartoes, seguir, autorizar = pelo_claude
+    autorizar.resposta = lambda titulo: "f10" not in titulo
+    saida, erro = seguir()
+    assert erro and "passo 4 de 4" in saida
+    autorizar.resposta, erp.valores["Número"] = True, "9981"
+    cartoes.clear()
+    assert not seguir(do_passo=4)[1] and erp.salvos[-1]["Número"] == "9981"
+    assert not any(titulo == FAZER for titulo, *_ in cartoes)
+    f.licencas.clear()  # muito depois, pergunta
+    seguir(do_passo=4)
+    assert cartoes[-2][0] == FAZER
 
 
 def test_valor_em_branco_por_descuido_nao_passa(sala):

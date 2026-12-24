@@ -1,0 +1,50 @@
+"""Um navegador só para o teste: perfil novo, sem as boas-vindas e sem as conversas de fundo com a internet."""
+
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+DO_CHROME = (
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-sync",
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-default-apps",
+    "--disable-features=Translate,AutofillServerCommunication,OptimizationHints,MediaRouter",
+)
+DO_FIREFOX = {
+    "app.normandy.enabled": False,
+    "app.update.enabled": False,
+    "browser.aboutwelcome.enabled": False,
+    "browser.preonboarding.enabled": False,
+    "browser.shell.checkDefaultBrowser": False,
+    "browser.startup.homepage_override.mstone": "ignore",
+    "browser.translations.automaticallyPopup": False,
+    "datareporting.policy.dataSubmissionEnabled": False,
+    "termsofuse.bypassNotification": True,
+    "toolkit.telemetry.reportingpolicy.firstRun": False,
+}
+
+
+def comando(programa: str, endereco: str, lugar: tuple[int, int, int, int] | None = None) -> list[str]:
+    """`lugar`: x, y, largura e altura da janela. Sem ele, maximizada."""
+    pasta = tempfile.mkdtemp()
+    if Path(programa).stem.lower() == "firefox":
+        preferencias = "".join(f"user_pref({json.dumps(n)}, {json.dumps(v)});\n" for n, v in DO_FIREFOX.items())
+        Path(pasta, "user.js").write_text(preferencias, encoding="utf-8")
+        janela = {"sizemode": "maximized"}
+        if lugar:
+            x, y, largura, altura = map(str, lugar)
+            janela = {"sizemode": "normal", "screenX": x, "screenY": y, "width": largura, "height": altura}
+        guardado = {"chrome://browser/content/browser.xhtml": {"main-window": janela}}
+        Path(pasta, "xulstore.json").write_text(json.dumps(guardado), encoding="utf-8")
+        return [programa, "-no-remote", "-profile", pasta, endereco]
+    opcoes = [f"--user-data-dir={pasta}", *DO_CHROME]
+    if sys.platform == "linux":
+        opcoes += ["--no-sandbox", "--force-renderer-accessibility"]
+        lugar = lugar or (20, 20, 1200, 760)
+    x, y, largura, altura = lugar or (0, 0, 0, 0)
+    opcoes += [f"--window-size={largura},{altura}", f"--window-position={x},{y}"] if lugar else ["--start-maximized"]
+    return [programa, *opcoes, endereco]

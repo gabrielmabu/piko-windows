@@ -7,6 +7,7 @@ valores. As travas são as mesmas de sempre: gravar, enviar e apagar abrem o car
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import re
 import time
@@ -36,8 +37,9 @@ from ..mao import ErroMao
 from ..teclado import NO_WINDOWS, PessoaNoComando, bloqueada, foco_em
 from ..tela import Botao, Campo, Tela
 from ..texto import normalizar, numeros
-from . import lugares
+from . import combinados, lugares
 from .aprendiz import Olheiro, controle_em
+from .combinados import Sempre
 from .mesa import NAVEGADORES
 from .mudancas import Folha
 
@@ -82,7 +84,7 @@ def esquemas(objeto, texto) -> list[dict]:
             "Faz uma tarefa que a pessoa ensinou, com os passos dela. Em valores vai o que muda desta vez e o que ela "
             "pediu a mais, para eu dizer se cabe. Faltou algum que ela não disse? Pergunte antes. Se parar no meio, "
             "resolva o passo e continue do seguinte.",
-            licao=texto("código, como l1"),
+            licao=texto("o código que veio nela"),
             valores={"type": "array", "items": objeto(campo=texto("nome do campo"), valor=texto("o que escrever"))},
             do_passo={"type": "integer", "description": "1 para começar do início"},
         ),
@@ -98,6 +100,7 @@ class Ensino:
         self.ultimo_alvo: tuple[str, str] | None = None  # (apontar ou clicar, o que a pessoa disse)
         self.trocados: set[tuple[str, str]] = set()  # (campo, valor) já corrigido neste pedido
         self.duvidosas: set[str] = set()  # códigos das que ele só acha que podem ser. A pessoa confirma antes
+        self.sem_pedido = False  # pelo aplicativo do Claude, o Piko não sabe o que a pessoa pediu
         self.em_uso: dict[str, str] = {}  # programa -> a janela que a lição abriu nele
         self.documentos: dict[str, set[str]] = {}  # programa -> o nome do arquivo que ela abriu nele
         self.de_antes: dict[str, dict[str, float]] = {}  # modelo -> os arquivos que já estavam lá quando ele começou
@@ -128,6 +131,15 @@ class Ensino:
             nomes = {codigo: " ou ".join(x.quando[:3]) for codigo, x in self.codigos.items()}
             resumos = [{"licao": codigo, "tarefa": nome, "talvez": True} for codigo, nome in nomes.items()]
         return resumos
+
+    def todas_as_tarefas(self) -> list[dict]:
+        """Para o aplicativo do Claude, que é quem sabe o pedido. O código é o nome do arquivo: não muda entre um dia e
+        outro, e uma conversa antiga não acaba na tarefa errada."""
+        self.codigos = {}
+        for licao in self.licoes.lista:
+            if licao.tipo == "como":
+                self.codigos.setdefault(Path(licao.arquivo).stem.lower(), licao)  # a da pessoa vem antes da pronta
+        return [self._resumo_da_licao(codigo, licao) for codigo, licao in self.codigos.items()][:30]
 
     @staticmethod
     def _resumo_da_licao(codigo: str, licao: Licao) -> dict:
@@ -194,7 +206,8 @@ class Ensino:
             raise NaoDeu("a pessoa não quis mostrar agora. Não insista: pergunte como ela prefere seguir")
         saida = {"aprendi": licao.descrever(), "guardado": True}
         if tipo == "como":
-            return {**saida, "aviso": "a pessoa acabou de fazer a tarefa. Não faça de novo"}
+            depois = f". Nas próximas vezes, seguir_licao com licao “{licao.nome}”" if self.sem_pedido else ""
+            return {**saida, "aviso": f"a pessoa acabou de fazer a tarefa. Não faça de novo{depois}"}
         return {**saida, "proximo": f"use “{nome}” como nome em clicar ou apontar"}
 
     def _lugar_de(self, j: dict, x: float, y: float) -> Lugar:
@@ -344,6 +357,8 @@ class Ensino:
     # --- repetir ---
 
     def _seguir_licao(self, licao: str, valores: list, do_passo: int = 1) -> dict:
+        if self.sem_pedido:
+            return self._seguir_pelo_claude(licao, valores, int(do_passo))
         ensinada = self.codigos.get(licao.strip().lower())
         if not ensinada:
             raise NaoDeu("não conheço essa lição. As que servem para o pedido vêm em <licoes>")
@@ -354,6 +369,31 @@ class Ensino:
             self.duvidosas.clear()
             self.codigos[licao.strip().lower()] = ensinada
         return self.repetir(ensinada, {normalizar(v["campo"]): str(v["valor"]) for v in valores}, int(do_passo))
+
+    def _seguir_pelo_claude(self, nome: str, valores: list, do_passo: int) -> dict:
+        """Quem mandou foi o aplicativo do Claude, e a ideia pode ter vindo de uma página que ele leu. A pessoa diz sim
+        uma vez, ou sempre: a tarefa abre programas sem perguntar, e só gravar e enviar pedem outro cartão."""
+        self.todas_as_tarefas()
+        licao = self.codigos.get(nome.strip().lower()) or self.licoes.igual(nome)
+        if not licao:
+            raise NaoDeu("a pessoa não ensinou essa tarefa. As que existem vêm em listar_janelas")
+        ditos = {normalizar(v["campo"]): str(v["valor"]) for v in valores}
+        _conferir_valores(licao.passos, max(1, do_passo) - 1, ditos)  # antes do cartão: se falta algum, nem pergunta
+        # Com outros passos, é outra tarefa: o “sempre” que ela deu não vale mais.
+        passos = hashlib.sha256(repr(licao.passos).encode()).hexdigest()[:16]
+        chave = combinados.chave("tarefa", licao.arquivo, licao.nome.replace(combinados.ENTRE, " "), passos)
+        if do_passo < 2 or not self._com_licenca(chave):
+            abre = dict.fromkeys(p.alvo for p in licao.passos if p.acao == "abrir" and p.alvo)
+            detalhes = [("Abre", ", ".join(abre))] if abre else []
+            detalhes += [(str(v["campo"]), str(v["valor"])) for v in valores[:8]]
+            detalhes.append(("Passos", f"{len(licao.passos)}, como você me ensinou"))
+            vale = "faço sem perguntar, enquanto os passos forem os mesmos. Gravar e enviar continuam com cartão"
+            if not self.autorizar_na_rotina(f"Fazer a tarefa “{licao.nome}”?", detalhes, Sempre(chave, vale)):
+                raise NaoDeu("a pessoa não autorizou essa tarefa")
+        try:
+            return self.repetir(licao, ditos, do_passo)
+        finally:
+            self.licencas[chave] = time.monotonic()  # se parou no meio, continua sem outro cartão
 
     def confirmar_tarefa(self, licao: Licao, pedido: str) -> Licao | None:
         """Ela pediu com outras palavras: pergunta uma vez se é a mesma tarefa, e aprende o outro nome."""

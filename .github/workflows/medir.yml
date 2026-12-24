@@ -17,7 +17,9 @@ concurrency:
 env:
   PYTHONUTF8: "1"
   PYTHONUNBUFFERED: "1"
-  CHROME: 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+  Chrome: 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+  Edge: 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+  Firefox: 'C:\Program Files\Mozilla Firefox\firefox.exe'
 jobs:
   medir:
     name: ${{ matrix.teste }} ${{ matrix.com }}
@@ -31,13 +33,13 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: { python-version: "3.13", cache: pip }
-      - run: pip install -q -e ".[assistente]"
+      - run: pip install -q -e ".[assistente]" pytest
       - run: npm install -g agent-desktop@1.4.1
       - shell: pwsh
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2
           $env:PIKO_PASTA = "$env:RUNNER_TEMP\medir"; mkdir $env:PIKO_PASTA | Out-Null
           $env:SAIDA = "$env:PIKO_PASTA\saida.jsonl"
-          [string[]]$com = if ('${{ matrix.com }}') { $env:CHROME } else { @() }
+          [string[]]$com = if ('${{ matrix.com }}') { $env:${{ matrix.com || 'Chrome' }} } else { @() }
           python tests/e2e/tempos.py tests/e2e/${{ matrix.teste }} @com | Out-Host
           exit $LASTEXITCODE

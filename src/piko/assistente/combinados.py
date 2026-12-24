@@ -1,8 +1,8 @@
 """Os “sempre” que deixam uma rotina andar sem cartão.
 
-Cada um vale para um arquivo e um gesto, do tamanho do que a pessoa viu no cartão em que clicou. Quem confere se ainda é
-o mesmo gesto é o código, na hora de fazer. Se não for, o cartão volta e diz por quê. A IA não cria, não alarga e não
-apaga nenhum: eles nascem do clique da pessoa e saem em Ajustes.
+Cada um vale para um arquivo e um gesto, ou para uma tarefa ensinada, do tamanho do que a pessoa viu no cartão em que
+clicou. Quem confere se ainda é o mesmo gesto é o código, na hora de fazer. Se não for, o cartão volta e diz por quê. A
+IA não cria, não alarga e não apaga nenhum: eles nascem do clique da pessoa e saem em Ajustes.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ BOTOES = {
     "excluir": "Sempre as linhas do dia",
     "renomear": "Sempre este arquivo",
     "salvar": "Sempre, com cópia de antes",
+    "tarefa": "Sempre esta tarefa",
 }
 
 
@@ -64,6 +65,7 @@ def nome(chave: str) -> str:
         "excluir": "excluir as linhas do dia de {0}, em {arquivo}",
         "renomear": "trocar o {0} da pasta {arquivo}",
         "salvar": "salvar {arquivo}, com cópia de antes",
+        "tarefa": "fazer a tarefa “{0}”",
     }[gesto].format(*partes, arquivo=arquivo)
 
 

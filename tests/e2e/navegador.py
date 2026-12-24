@@ -15,6 +15,8 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
+from navegadores import comando  # noqa: E402
+
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
 from piko.mao import Mao  # noqa: E402
 
@@ -46,21 +48,13 @@ def autorizar(titulo, detalhes, sempre=""):
 # Um fio por conexão: o Chrome abre conexões de reserva, que prenderiam um servidor de um fio só.
 servidor = ThreadingHTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=servidor.serve_forever, daemon=True).start()
-perfil = tempfile.mkdtemp()
-opcoes = [f"--user-data-dir={perfil}", "--no-first-run", "--no-default-browser-check", "--disable-sync"]
-# Sem as conversas de fundo do navegador com a internet: aqui só interessa a página local.
-opcoes += ["--disable-background-networking", "--disable-component-update", "--disable-default-apps"]
-opcoes += ["--disable-features=Translate,AutofillServerCommunication,OptimizationHints,MediaRouter"]
 if sys.platform == "linux":
-    opcoes += ["--no-sandbox", "--force-renderer-accessibility", "--window-size=1200,760", "--window-position=20,20"]
     os.environ["ACCESSIBILITY_ENABLED"] = "1"
     for nome in ("IsEnabled", "ScreenReaderEnabled"):  # o que um leitor de tela faz ao abrir
         alvo = ["--dest", "org.a11y.Bus", "--object-path", "/org/a11y/bus"]
         metodo = ["--method", "org.freedesktop.DBus.Properties.Set", "org.a11y.Status", nome, "<true>"]
         subprocess.run(["gdbus", "call", "--session", *alvo, *metodo], check=False, stdout=subprocess.DEVNULL)
-else:
-    opcoes += ["--start-maximized"]
-navegador = subprocess.Popen([sys.argv[1], *opcoes, f"http://127.0.0.1:{servidor.server_port}/"])
+navegador = subprocess.Popen(comando(sys.argv[1], f"http://127.0.0.1:{servidor.server_port}/"))
 
 f = Ferramentas(Mao(), autorizar, avisar=lambda t: print("  aviso:", t))
 f.pode_ver = lambda: True
