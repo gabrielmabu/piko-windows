@@ -13,7 +13,7 @@ from piko.assistente import ferramentas as modulo
 from piko.assistente import mesa
 from piko.assistente.ferramentas import Ferramentas
 from piko.assistente.mesa import NADA_MUDOU
-from piko.mao import Mao
+from piko.mao import ErroMao, Mao
 from piko.teclado import PessoaNoComando
 
 MOLDURA = {"x": 0, "y": 0, "width": 800, "height": 600}
@@ -391,6 +391,61 @@ def test_logo_depois_de_agir_espera_o_botao_chegar(mesa_nova):
     usar("clicar", janela="j1", botao="Exportar")
     w.depois_de(2, lambda: w.botoes.append("Baixar"))
     assert not usar("clicar", janela="j1", botao="Baixar")[1] and feitos(w, "acionar")[-1] == ("acionar", "Baixar")
+
+
+# --- o programa que trava calculando ---
+
+
+@pytest.fixture
+def ocupado(mesa_nova, monkeypatch):
+    """(w, f, usar, travar). Travado, o programa não responde ao Windows, e nada dele pode ser lido."""
+    w, f, usar, _ = mesa_nova(instalado=True)
+    livre, ler = [0.0], w.arvore
+
+    def travar(segundos):
+        livre[0] = time.monotonic() + segundos
+
+    def atender(janela, no_maximo=1500):
+        time.sleep(max(0, min(no_maximo / 1000, livre[0] - time.monotonic())))
+        return time.monotonic() >= livre[0]
+
+    def arvore_dele(janela, prazo_ms=0):
+        if time.monotonic() < livre[0]:
+            raise ErroMao("APP_UNRESPONSIVE", "The window's thread is not dispatching messages")
+        return ler(janela)
+
+    w.arvore = arvore_dele
+    monkeypatch.setattr(mesa, "esperar_atender", atender)
+    return w, f, usar, travar
+
+
+def test_espera_o_programa_ocupado_voltar(ocupado):
+    """O sistema leva doze segundos somando. A resposta do clique já traz o que ele mostrou no fim."""
+    w, f, usar, travar = ocupado
+
+    def soma(_):
+        travar(12)
+        w.depois_de(12, lambda: w.textos.append("Total 1.200"))
+
+    w.ao_clicar = soma
+    saida, erro = usar("clicar", janela="j1", botao="Exportar")
+    assert not erro and saida["conteudo_da_tela"]["textos_novos"] == ["Total 1.200"]
+    travar(5)
+    assert not usar("ler_tela", janela="j1")[1]
+
+
+def test_programa_que_nao_volta_vira_aviso_e_nada_se_repete(ocupado):
+    w, f, usar, travar = ocupado
+    w.ao_clicar = lambda _: travar(300)
+    comeco = time.monotonic()
+    saida, erro = usar("clicar", janela="j1", botao="Exportar")
+    assert not erro and "ocupado" in saida["aviso"] and len(feitos(w, "apertar", "mouse", "clicar")) == 1
+    assert time.monotonic() - comeco < 40  # o aplicativo do Claude não espera mais que isso
+    saida, erro = usar("ler_tela", janela="j1")
+    assert erro and "Não repita o que já fez" in saida["erro"]
+    f.parou = lambda: True  # a pessoa mandou parar
+    comeco = time.monotonic()
+    assert usar("ler_tela", janela="j1")[1] and time.monotonic() - comeco < 3
 
 
 # --- o erro já leva o que a IA ia pedir ---

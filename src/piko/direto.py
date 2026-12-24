@@ -95,6 +95,7 @@ if NO_WINDOWS:
         (_u, "IsWindowEnabled", _I, _P),
         (_u, "IsIconic", _I, _P),
         (_u, "InternalGetWindowText", _I, _P, ctypes.c_wchar_p, _I),
+        (_u, "HungWindowFromGhostWindow", _P, _P),
         (_u, "GetForegroundWindow", _P),
         (_u, "GetWindowRect", _I, _P, _P),
         (_u, "GetWindow", _P, _P, _N),
@@ -171,6 +172,9 @@ if NO_WINDOWS:
                 some.value = 0
                 _dwm.DwmGetWindowAttribute(h, 14, ctypes.byref(some), 4)  # DWMWA_CLOAKED: em outra área de trabalho
                 tem_lugar = _u.GetWindowRect(h, ctypes.byref(r)) and r.right > r.left and r.bottom > r.top
+                frente = h == na_frente
+                if _classe(h) == "Ghost":  # no lugar da que travou, o Windows põe uma cópia, e esconde a de verdade
+                    h = _u.HungWindowFromGhostWindow(h) or h
                 if some.value or not tem_lugar or not (pid := _dono_de_verdade(h)):
                     continue
                 # Esta lê o título sem perguntar ao programa, que pode estar travado.
@@ -185,7 +189,7 @@ if NO_WINDOWS:
                         "app_name": _programa_de(pid),
                         "pid": pid,
                         "bounds": {lado: float(v) for lado, v in lugar},
-                        "is_focused": h == na_frente,
+                        "is_focused": frente,
                         "minimized": bool(_u.IsIconic(h)),
                     }
                 )

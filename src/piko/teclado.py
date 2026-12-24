@@ -272,10 +272,11 @@ if NO_WINDOWS:
         esta = int(janela.removeprefix("w-"))
         return bool(_u.IsWindow(esta)) and not _u.IsWindowEnabled(esta)
 
-    def esperar_atender(janela: str, no_maximo: int = 1500) -> None:
-        """Até o programa voltar a responder ao Windows, em milissegundos."""
-        lixo = ctypes.c_size_t()
-        _u.SendMessageTimeoutW(int(janela.removeprefix("w-")), 0, 0, None, 2, no_maximo, ctypes.byref(lixo))
+    def esperar_atender(janela: str, no_maximo: int = 1500) -> bool:
+        """Até o programa voltar a responder ao Windows, em milissegundos. Falso se ele não voltou."""
+        esta, lixo = int(janela.removeprefix("w-")), ctypes.c_size_t()
+        foi = _u.SendMessageTimeoutW(esta, 0, 0, None, 2, no_maximo, ctypes.byref(lixo))
+        return bool(foi) or not _u.IsWindow(esta)
 
     def dona(janela: str) -> str:
         """A janela que abriu esta por cima de si. O “Salvar como” do Chrome é de outro processo, e só isto os liga."""
@@ -732,8 +733,8 @@ else:
     def opcao_no_ponto(x: float, y: float) -> str:
         return ""
 
-    def esperar_atender(janela: str, no_maximo: int = 1500) -> None:
-        pass
+    def esperar_atender(janela: str, no_maximo: int = 1500) -> bool:
+        return True
 
     def bloqueada(janela: str) -> bool:
         return False

@@ -64,6 +64,7 @@ TECLAS_COM_LICENCA = {
 TECLAS_F = {"f2", "f3", "f5"}
 BOTOES = {"button", "menubutton", "menuitem", "link", "tab"}
 VALIDADE = 180  # segundos sem uso até a licença da janela cair
+OCUPADO = 25  # segundos à espera de um programa que travou calculando. O aplicativo do Claude desiste aos 45
 RESPONDE, ASSENTA = 3, 6  # segundos à espera de a tela responder a um clique, e de ela parar de mudar
 CALMA = 0.5  # segundos sem mudar para ela valer como pronta. Um site monta a página em pedaços
 ENTRE_FOTOS = 0.12  # segundos
@@ -224,6 +225,14 @@ SO_O_NAVEGADOR = (
 
 class Coberto(NaoDeu):
     pass
+
+
+class Ocupado(NaoDeu):
+    def __init__(self):
+        super().__init__(
+            "o programa está ocupado e ainda não responde. Não repita o que já fez: leia a tela de novo, que eu espero "
+            "ele voltar"
+        )
 
 
 class ComATela(NaoDeu):
@@ -441,6 +450,19 @@ class Mesa:
         motivo, lida = self._travada(id_)
         return {"aviso": motivo, **lida}
 
+    def _quando_atender(self, id_: str) -> bool:
+        """Enquanto calcula ou gera um relatório, o programa não responde a ninguém. Quem espera por ele é o Piko: a IA
+        gastaria uma volta a cada pergunta. Falso se ele ainda não voltou."""
+        if esperar_atender(id_):
+            return True
+        self.avisar("O programa está ocupado. Espero ele voltar")
+        limite = time.monotonic() + OCUPADO
+        while time.monotonic() < limite and not self.parou():
+            time.sleep(0.25)
+            if esperar_atender(id_):
+                return True
+        return False
+
     def _nada_por_cima(self, id_: str) -> None:
         """Travada por outra, a janela não responde, e o clique pode cair dentro da que a tapa."""
         for _ in range(5):
@@ -522,6 +544,8 @@ class Mesa:
         j = self._janela(self._real(janela))
         if j.get("minimized"):
             raise NaoDeu("a janela está minimizada")
+        if not self._quando_atender(j["id"]):
+            raise Ocupado
         return fotografar(self.mao, j)
 
     def _olhar(self, janela: str, foto: Foto | None = None) -> dict:

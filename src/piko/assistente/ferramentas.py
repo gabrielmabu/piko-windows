@@ -61,6 +61,7 @@ from .mesa import (
     Coberto,
     ComATela,
     Mesa,
+    Ocupado,
     celula_do_cursor,
 )
 from .pastas import Pastas
@@ -599,6 +600,8 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
     def _ler(self, id_: str, de_novo: bool = False) -> Tela:
         """`de_novo` relê também a imagem, no programa que desenha os textos. Sem isso, vale a última leitura dela."""
         j = self._janela(id_)
+        if not self._quando_atender(id_):
+            raise Ocupado
         self.donos[id_] = j.get("pid")
         foto = direto.foto(id_) if self.custo.get(id_, DEMORADA) >= DEMORADA else None
         comecou = time.monotonic()
@@ -1600,11 +1603,11 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
                 novas = self._novas(self.mao.janelas(), ids)
                 lida, ultima = self._ler_a_nova(janela, novas), tela
                 tela = self._ler_se_mudou(real, de_novo=desenha)
-        except (NaoDeu, ErroMao):  # a ação já valeu. Dizer que deu erro faria a IA repetir
+        except (NaoDeu, ErroMao) as erro:  # a ação já valeu. Dizer que deu erro faria a IA repetir
             if self._real(janela) not in {j["id"] for j in self.mao.janelas()}:
                 return {"feito": True, "janela_fechou": True, "janelas_novas": novas, **lida}
-            aviso = {"aviso": "não consegui reler a janela. Leia antes de seguir"}
-            return {"feito": True, "janelas_novas": novas, **lida, **aviso}
+            aviso = str(erro) if isinstance(erro, Ocupado) else "não consegui reler a janela. Leia antes de seguir"
+            return {"feito": True, "janelas_novas": novas, **lida, "aviso": aviso}
         if not novas and bloqueada(self._real(janela)):  # o “Confirma?” abriu enquanto eu lia
             novas = self._novas(self.mao.janelas(), ids)
             lida = self._ler_a_nova(janela, novas)
