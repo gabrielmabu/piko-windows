@@ -263,7 +263,7 @@ if NO_WINDOWS:
         dela = _dono(solta) == _dono(alvo) or _u.GetAncestor(solta, 3) == _u.GetAncestor(alvo, 3)  # GA_ROOTOWNER
         return dela and not com_titulo
 
-    _u.IsWindow.argtypes = _u.IsWindowEnabled.argtypes = [ctypes.c_void_p]
+    _u.IsWindow.argtypes = _u.IsWindowEnabled.argtypes = _u.IsHungAppWindow.argtypes = [ctypes.c_void_p]
     _u.GetWindow.argtypes = [ctypes.c_void_p, wintypes.UINT]
     _u.GetWindow.restype = ctypes.c_void_p
 
@@ -273,10 +273,11 @@ if NO_WINDOWS:
         return bool(_u.IsWindow(esta)) and not _u.IsWindowEnabled(esta)
 
     def esperar_atender(janela: str, no_maximo: int = 1500) -> bool:
-        """Até o programa voltar a responder ao Windows, em milissegundos. Falso se ele não voltou."""
+        """Até o programa voltar a responder ao Windows, em milissegundos. Falso se ele não voltou, ou se responde ao
+        Windows e há cinco segundos não atende a pessoa."""
         esta, lixo = int(janela.removeprefix("w-")), ctypes.c_size_t()
         foi = _u.SendMessageTimeoutW(esta, 0, 0, None, 2, no_maximo, ctypes.byref(lixo))
-        return bool(foi) or not _u.IsWindow(esta)
+        return bool(foi) and not _u.IsHungAppWindow(esta) or not _u.IsWindow(esta)
 
     def dona(janela: str) -> str:
         """A janela que abriu esta por cima de si. O “Salvar como” do Chrome é de outro processo, e só isto os liga."""
