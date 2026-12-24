@@ -237,3 +237,19 @@ def test_abre_pelo_nome_que_ela_usou_na_aula(licoes):
         assert licoes.aberto_como(nome).endereco == "https://app.saibweb.com.br/", nome
     assert licoes.aberto_como("contas a pagar") is None
     assert licoes.aberto_como("base") is None  # o arquivo é outro a cada vez
+
+
+def test_nome_corrigido_vira_palavra_para_a_escuta(licoes):
+    """Só o que parece engano de ouvido. Trocar “Matriz” por “Filial” é escolha, e documento não é nome."""
+    casos = [
+        ("Cliente", "Mercado Pradu", "Mercado Prado", "2026-12-20"),
+        ("Cliente", "Agua Boa Vida", "Água Boa Vista", "2026-12-22"),
+        ("Unidade", "Matriz", "Filial Sul", "2026-12-23"),
+        ("Cliente", "Ana 12345678900", "Ana 12345678901", "2026-12-23"),
+    ]
+    for campo, de, para, criada in casos:
+        licoes.guardar(Licao("valor", (), "erp", "Pedido", campo=campo, de=de, para=para, criada=criada))
+    licoes.guardar(onde("dar baixa", "Baixar título"))
+    assert licoes.nomes_corrigidos() == ["Água Boa Vista", "Mercado Prado"]
+    licoes.apagar(next(x for x in licoes.lista if x.para == "Mercado Prado"))
+    assert licoes.nomes_corrigidos() == ["Água Boa Vista"]

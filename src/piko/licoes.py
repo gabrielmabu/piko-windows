@@ -493,6 +493,17 @@ class Licoes:
     def valores(self, programa: str, titulo: str) -> list[Licao]:
         return self._da_janela("valor", programa, titulo)
 
+    def nomes_corrigidos(self) -> list[str]:
+        """O nome certo de cada correção que parece engano de ouvido: “Pradu” virou “Prado”. As mais novas primeiro.
+
+        “Matriz” que virou “Filial” é escolha da pessoa, e não palavra mal entendida."""
+        certos = []
+        for x in sorted((x for x in self.lista if x.tipo == "valor"), key=lambda x: x.criada, reverse=True):
+            de, para = normalizar(x.de), normalizar(x.para)
+            if len(para) <= 60 and not re.search(r"\d{3}", para) and SequenceMatcher(None, de, para).ratio() >= 0.6:
+                certos.append(x.para)
+        return list(dict.fromkeys(certos))
+
     def tarefas(self, pedido: str) -> list[Licao]:
         """As tarefas que têm a ver com o pedido, da mais parecida para a menos."""
         pedido = self._claro(pedido)

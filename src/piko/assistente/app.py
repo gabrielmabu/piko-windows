@@ -866,6 +866,9 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
 
         return tem_microfone(renovar=not (self.voz and self.voz.falando))
 
+    def _nomes_corrigidos(self) -> list[str]:
+        return self.ferramentas.licoes.nomes_corrigidos() if self.ferramentas else []
+
     def _preparar(self) -> None:
         try:
             from .som import Eco, Ouvido, Transcritor, nome_do_microfone
@@ -876,8 +879,14 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
 
                 modelos.baixar(self.andamento.emit, [modelos.VAD])
                 # As anotações só vão junto se já vão para o Google com cada pedido.
-                nomes = nomes_proprios(self.config.pessoal()) if self.config.url == GEMINI[1] else ()
-                transcritor = TranscritorGemini(ler_chave("gemini"), nomes, self.gastos.somar)
+                ja_vao = self.config.url == GEMINI[1]
+                nomes = nomes_proprios(self.config.pessoal()) if ja_vao else ()
+                transcritor = TranscritorGemini(
+                    ler_chave("gemini"),
+                    nomes,
+                    self.gastos.somar,
+                    aprendidas=self._nomes_corrigidos if ja_vao else tuple,
+                )
                 transcritor.conferir()
             else:
                 modelos.baixar(self.andamento.emit)

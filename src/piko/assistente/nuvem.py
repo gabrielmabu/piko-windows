@@ -6,7 +6,7 @@ import base64
 import io
 import re
 import wave
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 import numpy as np
 
@@ -31,13 +31,21 @@ class TranscritorGemini:
         palavras: tuple[str, ...] = (),
         gasto: Callable[[str, dict], None] = lambda modelo, uso: None,
         base: str = BASE,
+        aprendidas: Callable[[], Iterable[str]] = tuple,
     ):
         if not chave:
             raise RuntimeError("Falta a chave do Gemini. Botão direito em mim > Modelo.")
         self.chave, self.gasto, self.base = chave, gasto, base
-        self.palavras = [*dict.fromkeys((*PALAVRAS, *palavras))][:100]  # acima disso, a página do Google diz que piora
+        self.fixas, self.aprendidas = palavras, aprendidas
         self.modelos = list(MODELOS)
         self.provados: set[str] = set()  # já devolveram um texto que deu para ler
+
+    @property
+    def palavras(self) -> list[str]:
+        """Lida a cada fala: o nome que a pessoa acabou de corrigir já vale na próxima."""
+        return [*dict.fromkeys((*PALAVRAS, *self.aprendidas(), *self.fixas))][
+            :100
+        ]  # acima disso, o Google diz que piora
 
     def conferir(self) -> None:
         """Vê se a chave serve e quais dos modelos ela alcança. Sem internet agora, segue: o primeiro pedido dirá."""

@@ -8,6 +8,9 @@ O Piko para celular tem as novidades dele em [outro repositório](https://github
   "sempre" dado às pastas valia também para ela.
 - **Mais terminais reconhecidos,** como o PowerShell ISE, o Git Bash, o WSL e o PuTTY. Neles, o que vai ser digitado sempre
   aparece antes, e "sempre" não vale.
+- **O nome que você corrige ajuda a escuta.** Se ele pôs "Mercado Pradu" e você arrumou para "Mercado Prado" em
+  **Corrigir e me ensinar**, o Gemini passa a esperar por esse nome já na próxima fala. Vale quando o Gemini ouve e
+  também responde. Para tirar, apague a lição.
 
 ## 0.4.6
 

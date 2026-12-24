@@ -255,3 +255,16 @@ def test_transcreve_adiantado_e_descarta_se_a_pessoa_continuar():
     assert o.adiantada is None
     o._terminar(np.zeros(3000, np.float32), o.adiantada)
     assert finais[-1] == "texto 3000"
+
+
+def test_nome_corrigido_vale_na_fala_seguinte_e_cabe_no_limite(google):
+    base, pedidos, _ = google
+    aprendidas = []
+    t = TranscritorGemini("chave", tuple(f"Nome{i}" for i in range(150)), base=base, aprendidas=lambda: aprendidas)
+    t.transcrever(FALA)
+    aprendidas.append("Mercado Prado")
+    t.transcrever(FALA)
+    antes, depois = (
+        p[3]["generationConfig"]["audioTranscriptionConfig"]["customVocabulary"] for p in (pedidos[0], pedidos[-1])
+    )
+    assert "Mercado Prado" not in antes and "Mercado Prado" in depois and len(depois) == 100
