@@ -12,6 +12,7 @@ import os
 import sys
 import threading
 import time
+from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -218,6 +219,10 @@ def no_painel(botao):
     """Clique de mouse de verdade num botão da lista."""
     b = getattr(a.painel, botao) if isinstance(botao, str) else botao
     p = b.mapToGlobal(QPoint(b.width() // 2, b.height() // 2)) * app.primaryScreen().devicePixelRatio()
+    dono = ctypes.windll.user32.WindowFromPoint(wintypes.POINT(round(p.x()), round(p.y())))
+    if int(a.painel.winId()) != ctypes.windll.user32.GetAncestor(dono, 2):
+        print(f"  o painel está tapado em {p.x()}, {p.y()}:", dono, a.painel.geometry(), flush=True)
+        print("  à vista:", *soltas(), sep="\n    ", flush=True)
     mao.clicar_no_ponto(p.x(), p.y())
 
 

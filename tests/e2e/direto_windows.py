@@ -74,7 +74,7 @@ if sys.argv[1:2] == ["--janela"]:
     a_janela(sys.argv[2])
     sys.exit()
 
-from navegadores import comando  # noqa: E402
+from navegadores import comando, fechar  # noqa: E402
 
 from piko import direto  # noqa: E402
 from piko.executor import ler_janela  # noqa: E402
@@ -240,7 +240,14 @@ def da_pagina(navegador):
     recebidos.clear()
     destapar()
     endereco = f"http://127.0.0.1:{servidor.server_port}/"
-    programas.append(subprocess.Popen(comando(navegador, endereco, (80, 80, 900, 600))))
+    aberto = subprocess.Popen(comando(navegador, endereco, (80, 80, 900, 600)))
+    try:
+        na_pagina(navegador)
+    finally:
+        fechar(aberto)  # a janela dele voltaria para a frente no próximo, e a página contaria um foco a mais
+
+
+def na_pagina(navegador):
     j = janela("Piko Direto")
     esperar(lambda: ler_janela(mao, j).botao("Salvar pedido"))
     tapar()

@@ -41,8 +41,7 @@ def comando(programa: str, endereco: str, lugar: tuple[int, int, int, int] | Non
             janela = {"sizemode": "normal", "screenX": x, "screenY": y, "width": largura, "height": altura}
         guardado = {"chrome://browser/content/browser.xhtml": {"main-window": janela}}
         Path(pasta, "xulstore.json").write_text(json.dumps(guardado), encoding="utf-8")
-        # Quem abre o Firefox é um processo que logo sai de cena. Esperando, dá para fechar o de verdade por ele.
-        return [programa, "-wait-for-browser", "-no-remote", "-profile", pasta, endereco]
+        return [programa, "-no-remote", "-profile", pasta, endereco]
     opcoes = [f"--user-data-dir={pasta}", *DO_CHROME]
     if sys.platform == "linux":
         opcoes += ["--no-sandbox", "--force-renderer-accessibility"]
@@ -53,8 +52,11 @@ def comando(programa: str, endereco: str, lugar: tuple[int, int, int, int] | Non
 
 
 def fechar(navegador: subprocess.Popen) -> None:
-    """Com os processos que ele abriu."""
-    if sys.platform == "win32":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(navegador.pid)], check=False, capture_output=True)
-    else:
-        navegador.kill()
+    """Pela pasta do perfil, que é só dele. Quem abre o Firefox é um processo que logo sai de cena, e a janela que
+    ficasse aberta estaria na frente no próximo teste."""
+    if sys.platform != "win32":
+        return navegador.kill()
+    pasta = next(Path(a.rpartition("=")[2]).name for a in navegador.args if tempfile.gettempdir() in a)
+    matar = f"Get-CimInstance Win32_Process -Filter \"CommandLine LIKE '%{pasta}%'\" | "
+    matar += "Where-Object ProcessId -ne $PID | ForEach-Object { Stop-Process $_.ProcessId -Force -ErrorAction Ignore }"
+    subprocess.run(["powershell", "-NoProfile", "-Command", matar], check=False, capture_output=True)

@@ -18,7 +18,7 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
-from navegadores import comando  # noqa: E402
+from navegadores import comando, fechar  # noqa: E402
 
 from piko import direto, leitura  # noqa: E402
 from piko.mao import ErroMao, Mao  # noqa: E402
@@ -38,7 +38,7 @@ PAGINAS = {  # o título, os campos e os botões de cada uma
     "/listas": ("Execução de Scripts", ["Escolha um módulo do sistema", "Período", "Formato", "Filial"], []),
     "/relatorio": ("Piko Relatório", [], ["Exportar"]),
 }
-mao, programas, problemas, pedidos = Mao(), [], [], []
+mao, programas, navegadores, problemas, pedidos = Mao(), [], [], [], []
 chamar = mao.chamar
 mao.chamar = lambda *a, **resto: pedidos.append(" ".join(a[:2])) or chamar(*a, **resto)
 
@@ -161,7 +161,7 @@ class H(BaseHTTPRequestHandler):
 
 def navegador(caminho, titulo):
     endereco = f"http://127.0.0.1:{servidor.server_port}{caminho}"
-    programas.append(subprocess.Popen(comando(sys.argv[1], endereco, (20, 20, 1200, 760))))
+    navegadores.append(subprocess.Popen(comando(sys.argv[1], endereco, (20, 20, 1200, 760))))
     id_ = esperar_janela(titulo)
     print(f"\n== página {caminho}", flush=True)
     comeco = time.monotonic()
@@ -370,6 +370,8 @@ try:
         rodar(pagina, caminho, *dados)
     rodar(pagina_grande)
 finally:
+    for p in navegadores:
+        fechar(p)
     for p in programas:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], check=False, capture_output=True)
 print("PROBLEMAS:", problemas, "\nLEITURA", "FALHOU" if problemas else "PASSOU", flush=True)
