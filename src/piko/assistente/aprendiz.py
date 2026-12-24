@@ -827,7 +827,7 @@ class Olheiro:
         self.passou_por.add(chave)
         passo = Passo("abrir", aqui.nome, self.janelas[id_].get("title", ""), endereco=aqui.endereco)
         if aqui.documento and antes and antes.programa == aqui.programa and id_ in self.primeiros:
-            if not self.primeiros[id_].mesmo(aqui) and not self._so_abrindo(id_, aqui.programa):
+            if not self.primeiros[id_].mesmo(aqui) and not self._so_abrindo(id_, aqui):
                 return  # a mesma janela com outro nome: ela salvou com esse nome, ou abriu por dentro do programa
             self.primeiros[id_] = aqui
         avisos = self._soltar_avisos(aqui.programa) if aqui.documento and not voltou else []
@@ -849,13 +849,16 @@ class Olheiro:
             self.passos += avisos
             self.contar(self.passos)
 
-    def _so_abrindo(self, id_: str, programa: str) -> bool:
-        """O Excel abre vazio, e o arquivo em que ela deu dois cliques só aparece depois. Mas, se ela já mexeu ali, foi
-        por dentro que ela o abriu, e os cliques é que contam."""
-        if self.primeiros[id_].documento:
-            return False
+    def _so_abrindo(self, id_: str, aqui: Onde) -> bool:
+        """O Excel abre vazio, e o arquivo em que ela deu dois cliques só aparece depois. O Bloco de Notas, num
+        computador lento, abre “Sem título”. Mas, se ela já mexeu ali, foi por dentro que ela o abriu, e os cliques é
+        que contam."""
+        if primeiro := self.primeiros[id_].documento:
+            # O Bloco de Notas também põe no título a primeira linha do que se escreve. Aí não há arquivo com esse nome.
+            if not lugares.EM_BRANCO.fullmatch(normalizar(primeiro)) or not self.achar(id_, aqui):
+                return False
         for p in reversed(self.passos):
-            if p.programa != programa or _vazio(p):
+            if p.programa != aqui.programa or _vazio(p):
                 return True
             if p.acao != "clicar" or not lugares.e_aviso(p.janela):
                 return False

@@ -15,8 +15,12 @@ O Piko para celular tem as novidades dele em [outro repositório](https://github
 - **Lê páginas compridas,** com milhares de linhas ou links. Antes, desistia delas.
 - **Espera o programa ocupado.** Quando ele trava uns segundos calculando ou gerando um relatório, o Piko espera ele
   voltar e segue. Antes, dava erro, ou parecia que a janela tinha fechado.
-- **Ensinar uma tarefa ficou mais certeiro quando o site demora.** O que a página já traz preenchido, como a data de
-  hoje, não vira mais um passo seu. E o clique numa página que acabou de abrir sai com o nome certo.
+- **Com o computador ocupado, nome nenhum sai cortado num site.** O Piko punha o cursor no campo seguinte antes de o
+  navegador terminar de escrever: "Mercado São João" virava "Mer", e o resto caía no outro campo. Agora ele espera o
+  texto aparecer inteiro, o que leva centésimos de segundo.
+- **Ensinar uma tarefa ficou mais certeiro quando o site ou o computador demora.** O que a página já traz preenchido,
+  como a data de hoje, não vira mais um passo seu. O clique numa página que acabou de abrir sai com o nome certo. E o
+  arquivo que o Bloco de Notas mostra primeiro como "Sem título" é anotado com o nome dele.
 - **O Firefox funciona como o Chrome e o Edge.** Antes, os botões do próprio navegador e das outras abas vinham misturados
   com os do site, e a opção escolhida numa lista aparecia na tela sem o site ficar sabendo.
 - **Clica sem usar o mouse nem trazer a janela para a frente,** em sites no Chrome e no Edge e nos botões comuns do

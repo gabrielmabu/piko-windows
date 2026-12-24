@@ -332,9 +332,14 @@ class Pessoa:
         self.ver(Gesto("digitou", self.pc.frente, hora=time.monotonic()))
         self.espera(0.15)
 
-    def abre_o_arquivo(self, caminho):
+    def abre_o_arquivo(self, caminho, devagar=False):
         self.pela_barra_de_tarefas()
-        self.pc.abrir_arquivo(caminho)
+        j = self.pc.abrir_arquivo(caminho)
+        if devagar:
+            pronta = dict(j)
+            j.update(title="Sem título - Bloco de Notas", texto="")
+            self.espera()
+            j.update(pronta)
         self.espera()
 
     def abre_no_excel(self, caminho):

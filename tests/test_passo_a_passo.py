@@ -302,6 +302,45 @@ def test_o_arquivo_baixado_abre_no_excel(mesa, pergunta, protege):
         assert len(f.cartoes) == 1 and "ctrl+s" in f.cartoes[0]  # abrir não pergunta: ela já abriu assim na aula
 
 
+def test_num_computador_lento_o_bloco_de_notas_abre_sem_titulo(mesa):
+    f, ensinar = mesa
+    (f.pc.downloads / "vendas.txt").write_text("Produto;Valor\n", encoding="utf-8")
+
+    def gestos(p):
+        p.abre_o_arquivo(f.pc.downloads / "vendas.txt", devagar=True)
+        p.muda_a_nota("conferido")
+        p.aperta("ctrl+s")
+
+    licao = ensinar("conferir as vendas", gestos)
+    assert resumo(licao) == [("abrir", "vendas.txt"), ("escrever", "Editor de texto"), ("teclas", "ctrl+s")]
+    assert licao.passos[0].arquivo.endswith("vendas*.txt")  # acabou de nascer: outro dia, vale o mais novo
+
+
+@pytest.mark.parametrize("salva", [True, False])
+def test_o_que_ela_escreve_num_bloco_novo_nao_e_um_arquivo_que_ela_abriu(mesa, salva):
+    """O título muda para a primeira linha enquanto ela escreve, e para o nome que ela dá quando salva."""
+    f, ensinar = mesa
+
+    def gestos(p):
+        p.pela_barra_de_tarefas()
+        j = p.pc.nova("Sem título - Bloco de Notas", "notepad")
+        p.espera()
+        p.ver(aprendiz.Gesto("clique", j["id"], 300, 300, "Editor de texto", "textfield", hora=time.monotonic()))
+        p.espera(0.1)
+        j.update(title="*comprar água - Bloco de Notas", texto="comprar água")
+        p.ver(aprendiz.Gesto("digitou", j["id"], hora=time.monotonic()))
+        p.espera()
+        if salva:
+            p.ver(aprendiz.Gesto("teclas", j["id"], teclas="ctrl+s", hora=time.monotonic()))
+            j["title"] = "lista.txt - Bloco de Notas"
+            (f.pc.downloads / "lista.txt").write_text("comprar água", encoding="utf-8")
+            p.espera()
+
+    licao = ensinar("anotar", gestos)
+    passos = [("abrir", "Sem título"), ("escrever", "Editor de texto"), ("teclas", "ctrl+s")]
+    assert resumo(licao) == passos[: 3 if salva else 2], licao.descrever()
+
+
 def test_ligar_macro_sempre_pede_o_cartao(mesa):
     """“Habilitar Conteúdo” roda o que vier dentro do arquivo baixado."""
     from piko.licoes import Passo
