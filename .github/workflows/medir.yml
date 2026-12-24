@@ -1,0 +1,43 @@
+# Mostra quanto tempo cada ferramenta leva, e em quê. Só roda pelo botão "Run workflow".
+name: Medir o tempo
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: medir-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHONUTF8: "1"
+  PYTHONUNBUFFERED: "1"
+  CHROME: 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+jobs:
+  medir:
+    name: ${{ matrix.teste }} ${{ matrix.com }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { teste: grade.py }
+          - { teste: antigo_windows.py }
+          - { teste: listas_windows.py }
+          - { teste: exportar_windows.py }
+          - { teste: exportar_windows.py, com: Chrome }
+          - { teste: navegador.py, com: Chrome }
+          - { teste: sem_mouse_windows.py }
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - run: pip install -q -e ".[assistente]"
+      - run: npm install -g agent-desktop@1.4.1
+      - shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2
+          $env:PIKO_PASTA = "$env:RUNNER_TEMP\medir"; mkdir $env:PIKO_PASTA | Out-Null
+          $env:SAIDA = "$env:PIKO_PASTA\saida.jsonl"
+          $com = if ('${{ matrix.com }}') { @($env:CHROME) } else { @() }
+          python tests/e2e/tempos.py tests/e2e/${{ matrix.teste }} @com | Out-Host
+          exit $LASTEXITCODE
