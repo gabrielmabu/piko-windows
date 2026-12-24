@@ -5,6 +5,7 @@ Uso: python tests/e2e/tempos.py tests/e2e/navegador.py CAMINHO_DO_NAVEGADOR
 
 import atexit
 import collections
+import os
 import runpy
 import sys
 import threading
@@ -16,7 +17,7 @@ from piko import mao  # noqa: E402
 from piko.assistente import ferramentas  # noqa: E402
 
 DE_APOIO = {"_ler", "_ler_tela", "_ler_a_nova", "_ler_quando_montar", "_janela", "_fotografar", "_conferir_vista"}
-dormir, chamar, usar = time.sleep, mao.Mao.chamar, ferramentas.Ferramentas.usar
+dormir, chamar, usar, sair = time.sleep, mao.Mao.chamar, ferramentas.Ferramentas.usar, os._exit
 partes = collections.defaultdict(lambda: collections.defaultdict(lambda: [0, 0.0]))
 usos = collections.defaultdict(list)
 ferramenta, fio = "", 0
@@ -84,5 +85,6 @@ time.sleep = dormir_medido
 mao.Mao.chamar = chamar_medido
 ferramentas.Ferramentas.usar = usar_medido
 atexit.register(contar)
+os._exit = lambda codigo: (contar(), sair(codigo))  # há teste que sai sem se despedir
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
