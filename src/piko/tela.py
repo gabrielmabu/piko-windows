@@ -10,6 +10,7 @@ import re
 from collections import Counter
 from collections.abc import Container, Sequence
 from dataclasses import dataclass, field, replace
+from typing import NamedTuple
 
 from .texto import contem, normalizar
 
@@ -35,6 +36,15 @@ INTERATIVOS = {*TIPOS, "button", "menubutton", "menuitem", "tab", "link", "treei
 INVISIVEIS = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff"))
 # “Selecione...” no lugar do valor quer dizer que a lista está vazia.
 CONVITE = re.compile(r"(selecion(e|ar)|escolh(a|er)|select|choose|pesquis(e|ar)|busque|buscar|procur(e|ar)|digite)\b")
+# Os pedaços de uma data ou de uma hora do próprio navegador, pela primeira palavra do nome de cada um.
+PEDACOS = {
+    "dia": "dia", "day": "dia", "mes": "mes", "month": "mes", "ano": "ano", "year": "ano",
+    "hora": "hora", "horas": "hora", "hour": "hora", "hours": "hora",
+    "minuto": "minuto", "minutos": "minuto", "minute": "minuto", "minutes": "minuto",
+    "segundo": "segundo", "segundos": "segundo", "second": "segundo", "seconds": "segundo", "am/pm": "am/pm",
+}  # fmt: skip
+GUARDA = {"dia mes ano": "dia", "mes ano": "mes", "hora minuto": "hora", "dia mes ano hora minuto": "dia e hora"}
+MESES = "jan fev/feb mar abr/apr mai/may jun jul ago/aug set/sep out/oct nov dez/dec".split()
 SEM_NOME = " (sem nome)"  # o fim do nome que um campo ganha quando ninguém soube dizer qual é
 
 # Campo com um destes nomes nunca é lido, mostrado à IA ou preenchido,
@@ -65,6 +75,22 @@ class Caixa:
         return self.y + self.altura / 2
 
 
+class Pedaco(NamedTuple):
+    """O dia, o mês ou o ano de um campo de data do navegador. Cada um recebe o número dele."""
+
+    o_que: str
+    nome: str
+    valor: str
+    ref: str
+
+
+def _guarda(pedacos: Sequence[Pedaco]) -> str:
+    """O que um campo com esses pedaços guarda: dia, mes, hora, ou dia e hora. Vazio se não é um campo desses."""
+    tem = [p.o_que for p in pedacos]
+    principais = [o for o in ("dia", "mes", "ano", "hora", "minuto") if o in tem]
+    return GUARDA.get(" ".join(principais), "") if len(set(tem)) == len(tem) else ""
+
+
 @dataclass(frozen=True)
 class Campo:
     id: str
@@ -78,6 +104,13 @@ class Campo:
     caixa: Caixa | None = None
     grupo: str = ""
     aberto: bool = False  # a lista está aberta
+    fora: bool = False  # só rolando para ver
+    de_numero: bool = False  # num site, só aceita número
+    pedacos: tuple[Pedaco, ...] = ()  # na data e na hora do navegador, na ordem em que aparecem
+
+    @property
+    def guarda(self) -> str:
+        return _guarda(self.pedacos)
 
 
 @dataclass(frozen=True)
@@ -89,6 +122,7 @@ class Botao:
     papel: str = "button"  # clicavel: um bloco do site que aceita clique, sem dizer o que é
     menu: str = ""  # o menu em que ele está
     guardado: bool = False  # esse menu está fechado
+    fora: bool = False  # só rolando para ver
 
 
 @dataclass(frozen=True)
@@ -182,6 +216,7 @@ class _Bruto:
     caixa: Caixa | None
     grupo: str
     estados: set[str] = field(default_factory=set)
+    pedacos: tuple[Pedaco, ...] = ()
 
 
 def _caixa(no: dict) -> Caixa | None:
@@ -301,6 +336,76 @@ def _opcoes(no: dict) -> list[Botao]:
     return achadas
 
 
+def no_pedaco(escrito: str) -> str:
+    """O que há num pedaço da data: o número dele, com dois dígitos, “am” ou “pm”. Vazio, o navegador diz “0”, “--” ou
+    nada. Meia-noite é “00”."""
+    dito = normalizar(escrito)
+    if m := re.match(r"\d+", dito):
+        return "" if m[0] == "0" else m[0].zfill(2)
+    if (meio := dito.replace(" ", "")[:2]) in ("am", "pm"):
+        return meio
+    return next((f"{i:02d}" for i, nomes in enumerate(MESES, 1) if dito and dito[:3] in nomes.split("/")), dito)
+
+
+def _pedacos(no: dict, fundo: int = 3) -> list[Pedaco]:
+    achados = []
+    for filho in no.get("children") or []:
+        papel, nome = filho.get("role"), filho.get("name") or ""
+        if papel == "group" and not nome and fundo:
+            achados += _pedacos(filho, fundo - 1)
+        elif papel in ("incrementor", "textfield") and filho.get("ref_id"):
+            o_que = PEDACOS.get(next(iter(normalizar(nome).split()), ""))
+            if o_que and (papel == "incrementor" or o_que == "am/pm"):
+                valor = no_pedaco(filho.get("value") or "")
+                achados.append(Pedaco(o_que, limpar_rotulo(nome), valor, filho["ref_id"]))
+    return achados
+
+
+def _data_do_navegador(no: dict) -> tuple[Pedaco, ...]:
+    """Os pedaços do campo de data ou de hora que o próprio navegador desenha. Vazio se não é um. Ele tem o botão do
+    calendário, ou diz o nome do campo em cada pedaço, e mais nada. Três campos soltos, “Dia”, “Mês” e “Ano”, não."""
+    papel, nome = no.get("role"), no.get("name")
+    pedacos = _pedacos(no) if papel == "textfield" or papel == "group" and nome else []
+    if not pedacos or not _guarda(pedacos):
+        return ()
+    nome, dentro = normalizar(nome), [d.get("role") for d in _descendentes(no) if d.get("role") in INTERATIVOS]
+    do_campo = nome and all(normalizar(p.nome).endswith(f" {nome}") for p in pedacos)
+    if len(dentro) > len(pedacos) + 1 or papel == "group" and not do_campo and "menubutton" not in dentro:
+        return ()
+    return tuple(pedacos)
+
+
+def _nos_pedacos(pedacos: Sequence[Pedaco], valor: str) -> str:
+    """“24/12/2026 14:30”, como a pessoa vê. `valor`: o do campo inteiro, que no Chrome é 2026-12-24T14:30, mas ainda é
+    o de antes logo depois de mexer num pedaço."""
+    tem = {p.o_que: p.valor for p in pedacos if p.o_que != "segundo"}
+    if not all(tem.values()):
+        return ""  # ainda falta um
+    meio = tem.pop("am/pm", "")
+    if not all(map(str.isdecimal, tem.values())):  # o mês por extenso, noutra língua
+        m = re.match(r"(\d{4})-(\d{2})(?:-(\d{2}))?(?:T(\d{2}:\d{2}))?", valor)
+        return "/".join(filter(None, (m[3], m[2], m[1]))) + (f" {m[4]}" if m[4] else "") if m else valor
+    if meio:
+        tem["hora"] = f"{int(tem['hora']) % 12 + 12 * (meio == 'pm'):02d}"
+    data = "/".join(tem[o] for o in ("dia", "mes", "ano") if o in tem)
+    hora = ":".join(tem[o] for o in ("hora", "minuto") if o in tem)
+    return f"{data} {hora}".strip()
+
+
+def em_pedacos(valor: str, pedacos: Sequence[Pedaco]) -> list[tuple[Pedaco, str]]:
+    """O que tem de ficar em cada pedaço para o campo ter esse valor: “24/12/2026 14:30”. Vazio apaga. Na ordem de
+    escrever, do fim para o começo: escrever num pedaço tira do lugar os que vêm depois dele. O AM e o PM ficam por
+    último: o Firefox troca um pelo outro conforme a hora."""
+    data, hora = (next((p for p in valor.split() if sinal in p), "") for sinal in "/:")
+    dito = dict(zip(("ano", "mes", "dia"), reversed(data.split("/")), strict=False)) if data else {}
+    if hora:
+        dito |= dict(zip(("hora", "minuto"), hora.split(":"), strict=True)) | {"segundo": "00"}
+        if any(p.o_que == "am/pm" for p in pedacos):
+            horas = int(dito["hora"])
+            dito |= {"hora": f"{horas % 12 or 12:02d}", "am/pm": "pm" if horas > 11 else "am"}
+    return sorted(((p, dito.get(p.o_que, "")) for p in reversed(pedacos)), key=lambda p: p[0].o_que == "am/pm")
+
+
 def _listas_de_botao(botoes: list[Botao], textos: list[tuple[str, Caixa | None]]) -> list[_Bruto]:
     """O site fez a lista com um botão, e não disse o nome dela: “Selecione”, com “Módulo” escrito logo acima."""
     achadas = []
@@ -396,7 +501,12 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
             return
         if nome.strip() and _titulo_de_coluna(no) and len(nome) <= 60:
             colunas.append(limpar_rotulo(nome))
-        tipo = TIPOS.get(papel)
+        tipo, pedacos = TIPOS.get(papel), _data_do_navegador(no) if moldura.paginas and no.get("children") else ()
+        if pedacos:
+            tipo, valor = "texto", _nos_pedacos(pedacos, valor)
+            if _com_foco(no):  # o cursor fica num pedaço
+                foco, no_foco = ("textfield", limpar_rotulo(nome)), no
+                foco_secreto = any(contem(s, nome) for s in SECRETOS)
         if tipo == "lista" and codigo in NOME_DO_ARQUIVO:
             tipo = "texto"
         if tipo:
@@ -431,15 +541,16 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
                 return
             if ref:
                 # Sem nome próprio, a lista mostra o item escolhido no lugar do nome.
-                proprio = "" if tipo == "lista" and nome and nome == valor else nome
-                brutos.append(_Bruto(no, tipo, limpar_rotulo(proprio), valor, ref, opcoes, _caixa(no), grupo, estados))
+                proprio = limpar_rotulo("" if tipo == "lista" and nome and nome == valor else nome)
+                brutos.append(_Bruto(no, tipo, proprio, valor, ref, opcoes, _caixa(no), grupo, estados, pedacos))
             return
         if papel == "button" and _da_barra_de_titulo(no, nome, topo):
             return
         if papel in ("button", "menubutton", "menuitem", "tab", "link") and no.get("ref_id") and nome:
             guardado = bool(menu) and papel == "menuitem" and not _caixa(no)  # item de menu fechado não tem lugar
             travado = "disabled" in estados
-            botoes.append(Botao(limpar_rotulo(nome), no["ref_id"], travado, _caixa(no), papel, menu, guardado))
+            onde = _caixa(no), papel, menu, guardado, "offscreen" in estados
+            botoes.append(Botao(limpar_rotulo(nome), no["ref_id"], travado, *onde))
         elif papel == "menubutton" and moldura.paginas and no.get("ref_id"):
             sem_nome.append(Botao("", no["ref_id"], "disabled" in estados, _caixa(no), papel))
         elif papel in ("statictext", "heading", "text", "label") and (nome or valor):
@@ -447,7 +558,8 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
         elif moldura.paginas and papel in SEM_PAPEL and no.get("ref_id"):
             dito = limpar_rotulo(_texto_dentro(no) or ("" if _tem_controle(no) else nome))
             if dito and len(dito) <= 60 and (area := _caixa(no)):
-                botoes.append(Botao(dito, no["ref_id"], "disabled" in estados, area, "clicavel"))
+                fora_dela = "offscreen" in estados
+                botoes.append(Botao(dito, no["ref_id"], "disabled" in estados, area, "clicavel", fora=fora_dela))
         dentro_de = limpar_rotulo(nome) if papel == "group" and nome else grupo
         filhos = no.get("children") or []
         telas = [f for f in filhos if f.get("role") == "window"]
@@ -519,6 +631,9 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
                 caixa=b.caixa,
                 grupo=b.grupo,
                 aberto="expanded" in b.estados,
+                fora="offscreen" in b.estados,
+                de_numero=bool(moldura.paginas) and b.no.get("role") == "incrementor",
+                pedacos=b.pedacos,
             )
         )
     if rotulos:

@@ -241,6 +241,27 @@ if NO_WINDOWS:
             _u.GetCursorPos(ctypes.byref(ponto))
         return ponto.x, ponto.y
 
+    def clicar(x: int, y: int, botao: str = "left", vezes: int = 1) -> bool:
+        """Clica com o mouse nesse ponto da tela. Falso se o cursor não foi até lá, e então nada foi clicado."""
+        for _ in range(2):  # de um monitor para outro, com escalas diferentes, o Windows erra da primeira vez
+            with _pixels_reais():
+                _u.SetCursorPos(x, y)
+            if mouse_em() == (x, y):
+                break
+        else:
+            return False
+        direito = (botao == "right") != bool(_u.GetSystemMetrics(23))  # botões trocados, para canhoto
+        aperta, solta = (_Entrada(0, _Uniao(mouse=_Mouse(marcas=m))) for m in ((0x8, 0x10) if direito else (0x2, 0x4)))
+        for vez in range(vezes):
+            if not _u.SendInput(1, ctypes.byref(aperta), ctypes.sizeof(_Entrada)):
+                return bool(vez)
+            time.sleep(0.015)  # programa antigo não vê um toque instantâneo
+            for _ in range(50):  # o botão não pode ficar apertado
+                if _u.SendInput(1, ctypes.byref(solta), ctypes.sizeof(_Entrada)):
+                    break
+                time.sleep(0.01)
+        return True
+
     _u.WindowFromPoint.argtypes = [wintypes.POINT]
     _u.WindowFromPoint.restype = _u.GetForegroundWindow.restype = _u.GetAncestor.restype = ctypes.c_void_p
     _u.GetAncestor.argtypes = [ctypes.c_void_p, wintypes.UINT]
@@ -735,6 +756,9 @@ else:
     def mouse_em() -> tuple[int, int]:
         achado = re.findall(r"-?\d+", _x("getmouselocation"))
         return (int(achado[0]), int(achado[1])) if len(achado) > 1 else (-1, -1)
+
+    def clicar(x: int, y: int, botao: str = "left", vezes: int = 1) -> bool:
+        return False
 
     def ponto_livre(x: float, y: float, janela: str) -> bool:
         return True

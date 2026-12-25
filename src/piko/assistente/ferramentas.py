@@ -28,7 +28,7 @@ from ..diario import Diario
 from ..documento import DocumentoIlegivel
 from ..excel_vivo import GRAFICOS, MAX_COPIA, Excel, ExcelIndisponivel, como_texto, o_que_ele_disse
 from ..executor import NaoDeu, abrir, conferir, ler_janela, preencher, pronta
-from ..formatos import ValorInvalido, iguais
+from ..formatos import NO_CALENDARIO, ValorInvalido, do_calendario, iguais
 from ..letras import Letras, em, ler_imagem
 from ..mao import ErroMao, Mao
 from ..perfil import Perfil, PerfilInvalido, carregar, confiado, confiar, pasta_de_dados
@@ -44,7 +44,7 @@ from ..teclado import (
     opcao_no_ponto,
     opcoes_das_listas,
 )
-from ..tela import SEM_NOME, Botao, Caixa, Campo, Tela, TelaMudou, limpar_rotulo
+from ..tela import SEM_NOME, Botao, Caixa, Campo, Tela, TelaMudou, em_pedacos, limpar_rotulo
 from ..texto import contem, na_janela, normalizar, numeros
 from ..visao import quanto_mudou
 from . import combinados, ensino, mesa, pastas, receitas, relato, varios
@@ -731,6 +731,8 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
         campos = []
         for c in tela.campos[:150]:
             ficha = {"id": c.id, "nome": c.rotulo or SEM_NOME.strip(), "tipo": c.tipo, "valor": c.valor[:200]}
+            if c.guarda:
+                ficha["formato"] = NO_CALENDARIO[c.guarda]
             if c.opcoes:
                 ficha["opcoes"] = list(c.opcoes if len(c.opcoes) <= MAX_OPCOES else c.opcoes[: MAX_OPCOES // 2])
                 if len(c.opcoes) > MAX_OPCOES:  # quem confere o valor é o código, com a lista toda
@@ -1017,9 +1019,9 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
             depois = self._ler(tela.janela)
             resultados = conferir(tela, depois, itens, erros)
             faltam = [i for i, r in zip(itens, resultados, strict=True) if not r.ok and i.campo.id not in erros]
-            if tela.pagina:  # outro texto foi o site que pôs. Já o nosso pela metade é letra que se perdeu
+            if tela.pagina:
                 ficou = {i.campo.id: r.lido for i, r in zip(itens, resultados, strict=True)}
-                faltam = [i for i in faltam if ficou[i.campo.id] and i.valor.startswith(ficou[i.campo.id])]
+                faltam = [novo for i in faltam if (novo := _outra_vez(i, ficou[i.campo.id]))]
             if faltam and not self.parou():
                 # O programa pode ter desfeito o primeiro campo ao fechar outra coisa. Uma pessoa escreveria de novo.
                 de_novo = [(i, self._mesmo_campo(depois, i.campo)) for i in faltam]
@@ -1091,6 +1093,11 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
                 erros[item.campo.id] = "a pessoa mandou parar"
                 continue
             campo = item.campo
+            if tela.pagina:
+                achar = lambda agora, c=campo: self._agora(agora, tela, c)  # noqa: E731
+                campo = self._trazer(j, tela, campo, achar)
+                if campo.tipo == "lista" and self._levar_ao_meio(j, campo):
+                    campo = self._trazer(j, tela, campo, achar, saiu_de=campo.caixa)
             for ultima in (False, True):
                 try:
                     self._na_mao_um(j, campo, item, tela.pagina)
@@ -1106,6 +1113,82 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
                         break
             self.vez.terminei()
         return erros
+
+    def _trazer(
+        self,
+        j: dict,
+        lida: Tela,
+        alvo: Campo | Botao,
+        achar: Callable[[Tela], Campo | Botao | None],
+        saiu_de: Caixa | None = None,
+    ) -> Campo | Botao:
+        """O campo ou o botão da página, à vista e no lugar em que está agora. Num formulário comprido a página rola, e
+        tudo sai de onde foi lido. `achar` diz qual é ele numa leitura mais nova que `lida`. `saiu_de`: onde ele estava,
+        se já se pediu para a página rolar."""
+        tela, antes, rolou, parado = self.telas.get(self._apelido(j["id"]), lida), None, False, 0
+        for vez in range(20):
+            alvo = achar(tela) or alvo
+            if not alvo.caixa:
+                break
+            parado = parado + 1 if alvo.caixa == antes else 0
+            if self._a_vista(tela, alvo):
+                if rolou or saiu_de:  # muito site rola aos poucos, e só dá para clicar depois de a página parar
+                    time.sleep(0.05)
+                centro = alvo.caixa.x + alvo.caixa.largura / 2, alvo.caixa.meio
+                vai_andar = alvo.caixa == saiu_de and vez < 6  # ocupado, o navegador demora a começar
+                if not vai_andar and (parado or direto.esta_la(j["id"], *centro, self._cantos(alvo.caixa))):
+                    break
+            elif not rolou:
+                rolou = self.mao.mostrar(alvo.ref)
+                if not rolou and parado:  # não é por ela ter andado depois da leitura
+                    break
+            elif parado > 5:
+                break
+            antes = alvo.caixa
+            time.sleep(0.05)
+            tela = self._ler(j["id"])
+        return alvo
+
+    def _levar_ao_meio(self, j: dict, lista: Campo) -> bool:
+        """A lista abre para baixo, e muita página tem no topo ou no rodapé uma barra que fica por cima do que rola.
+        Perto da borda, mostra outro campo, dos que estão fora da vista: a página o põe no meio, e a lista vai junto.
+        Falso se não precisa, ou se não há para onde ir."""
+        tela, c = self.telas[self._apelido(j["id"])], lista.caixa
+        a = tela.area
+        if not a or not c or _no_meio(a, c.meio):
+            return False
+        fora = [i for i in (*tela.campos, *tela.botoes) if i.caixa and not self._a_vista(tela, i)]
+        iria = lambda i: c.meio - i.caixa.meio + a.meio  # noqa: E731
+        juntos = [i for i in fora if _no_meio(a, iria(i))]
+        longe = [i for i in fora if not a.y - c.altura < iria(i) < a.base + c.altura]  # a lista sai, e é só mostrar
+        if not (outro := next(iter(juntos + longe), None)) or not self.mao.mostrar(outro.ref):
+            return False
+        time.sleep(0.05)
+        self._ler(j["id"])
+        return True
+
+    def _tapado(self, j: dict, tela: Tela, x: float, y: float, caixa: Caixa | None, *nomes: str) -> str:
+        """O nome do outro botão que está nesse ponto da página, por cima do que se quer. O clique do mouse cairia nele:
+        no “Cancelar” do rodapé, por exemplo."""
+        if not tela.pagina or caixa and direto.esta_la(j["id"], x, y, self._cantos(caixa)):
+            return ""
+        ali = direto.nomes_no_ponto(j["id"], x, y)
+        return "" if {normalizar(n) for n in ali} & {normalizar(n) for n in nomes} else next(iter(ali), "")
+
+    @staticmethod
+    def _a_vista(tela: Tela, alvo: Campo | Botao) -> bool:
+        a, c = tela.area, alvo.caixa
+        return bool(c) and not alvo.fora and (not a or a.y < c.meio < a.base)
+
+    @staticmethod
+    def _cantos(c: Caixa) -> tuple[float, float, float, float]:
+        return c.x, c.y, c.largura, c.altura
+
+    def _agora(self, tela: Tela, lida: Tela, campo: Campo) -> Campo | None:
+        """O mesmo campo, numa leitura mais nova. Se os campos são os mesmos, vale o lugar dele na lista."""
+        if [(c.tipo, c.rotulo) for c in tela.campos] == [(c.tipo, c.rotulo) for c in lida.campos]:
+            return next((c for c in tela.campos if c.id == campo.id), None)
+        return self._mesmo_campo(tela, campo)
 
     def _na_mao_um(self, j: dict, campo: Campo, item: Item, pagina: bool) -> None:
         if campo.tipo in ("marcar", "opcao"):
@@ -1138,7 +1221,7 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
         """Põe o cursor no campo. Num site, o agent-desktop leva mais de meio segundo nisso."""
         c = campo.caixa
         onde = (j["id"], c.x + c.largura / 2, c.meio) if pagina and c else None
-        if not onde or not direto.focar(*onde, campo.rotulo, (c.x, c.y, c.largura, c.altura)):
+        if not onde or not direto.focar(*onde, campo.rotulo, self._cantos(c)):
             self.mao.focar(campo.ref)
 
     def _escolher_na_lista(self, j: dict, campo: Campo, item: Item) -> bool:
@@ -1149,7 +1232,7 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
             return False
         opcao = _a_opcao(item.valor, abertas)
         if not opcao:  # lista comprida só mostra o resto, ou só busca no sistema, depois que alguém escreve nela
-            digitar(item.valor, j["pid"])
+            self._escrever_na_lista(j, item.valor)
             limite = time.monotonic() + PACIENCIA
             while not opcao and time.monotonic() < limite:
                 time.sleep(0.25)
@@ -1167,10 +1250,16 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
         self.escolhidas[item.campo.id] = opcao.rotulo
         return True
 
+    def _escrever_na_lista(self, j: dict, texto: str) -> None:
+        """Num site, no lugar do que já estava escolhido nela."""
+        if self.telas[self._apelido(j["id"])].pagina:
+            self.mao.teclas("ctrl+a", j["id"], trazer=False)
+        digitar(texto, j["pid"])
+
     def _clicar_na_opcao(self, j: dict, opcao: Botao) -> None:
         """Com o mouse, como a pessoa: pela acessibilidade, o cursor sai da caixa, e a lista fecha sem escolher."""
         if not opcao.caixa:  # está mais para baixo. Escrever o nome filtra a lista, ou a leva até lá
-            digitar(opcao.rotulo, j["pid"])
+            self._escrever_na_lista(j, opcao.rotulo)
             limite = time.monotonic() + PACIENCIA
             while not opcao.caixa and time.monotonic() < limite:
                 time.sleep(0.2)
@@ -1179,16 +1268,21 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
             if not opcao.caixa:
                 break
             x, y = opcao.caixa.x + min(opcao.caixa.largura / 2, 60), opcao.caixa.meio
-            ali = opcao_no_ponto(x, y)
-            if not ali or normalizar(ali) == normalizar(opcao.rotulo):
+            ali, tela = opcao_no_ponto(x, y), self.telas[self._apelido(j["id"])]
+            livre = not tela.pagina or self._a_vista(tela, opcao)
+            if normalizar(ali) == normalizar(opcao.rotulo) or (
+                not ali and livre and not self._tapado(j, tela, x, y, opcao.caixa, opcao.rotulo)
+            ):
                 self._clique(j, x, y)
                 return
+            if not livre:
+                self.mao.mostrar(opcao.ref)
             time.sleep(0.25)  # a página andou depois da leitura, e ali já está outra opção
             opcao = next((o for o in self._ler(j["id"]).abertas if o.rotulo == opcao.rotulo), opcao)
         self.mao.clicar(opcao.ref)
 
     def _abrir_lista(self, j: dict, campo: Campo) -> tuple[Botao, ...]:
-        """Abre com um clique na caixa, como a pessoa. Se ela não estiver à vista, pelo teclado."""
+        """Abre com um clique na caixa, como a pessoa. Se ela não estiver à vista, sem nada por cima, pelo teclado."""
         tela = self._ler_se_mudou(j["id"])
         antes = set() if campo.aberto else {o.ref for o in tela.abertas}
 
@@ -1197,10 +1291,11 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
 
         if campo.aberto and tela.abertas:
             return tela.abertas
-        a_vista = campo.caixa and (not tela.area or tela.area.y < campo.caixa.meio < tela.area.base)
-        for jeito in ("clique", "teclado") if a_vista else ("teclado",):
+        ponto = (campo.caixa.x + min(campo.caixa.largura / 2, 60), campo.caixa.meio) if campo.caixa else ()
+        livre = self._a_vista(tela, campo) and not self._tapado(j, tela, *ponto, campo.caixa, campo.rotulo, campo.valor)
+        for jeito in ("clique", "teclado") if livre else ("teclado",):
             if jeito == "clique":
-                self._clique(j, campo.caixa.x + min(campo.caixa.largura / 2, 60), campo.caixa.meio)
+                self._clique(j, *ponto)
             else:
                 self._focar_campo(j, campo, tela.pagina)
                 self.mao.teclas("down", j["id"], trazer=False)
@@ -1214,17 +1309,37 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
     def _teclar(self, j: dict, campo: Campo, valor: str, sair: str) -> None:
         """Como uma pessoa: entra no campo, troca o que há nele digitando e sai. É ao sair do campo que o programa
         instalado busca o cliente e calcula. Num site, sair fica com quem chamou."""
-        self._focar_campo(j, campo, pagina=not sair)
-        for seleciona in ("home", "shift+end") if sair else ("ctrl+a",):  # campo antigo não conhece Ctrl+A
-            self.mao.teclas(seleciona, j["id"], trazer=False)
-        if valor:
-            digitar(valor, j["pid"])
-            if not sair and (c := campo.caixa):
-                direto.chegou(j["id"], c.x + c.largura / 2, c.meio, valor, campo.valor)
+        if campo.pedacos:
+            self._por_data(j, campo, do_calendario(valor, campo.guarda))
         else:
-            self.mao.teclas("delete", j["id"], trazer=False)
+            self._focar_campo(j, campo, pagina=not sair)
+            for seleciona in ("home", "shift+end") if sair else ("ctrl+a",):  # campo antigo não conhece Ctrl+A
+                self.mao.teclas(seleciona, j["id"], trazer=False)
+            if not valor:
+                self.mao.teclas("delete", j["id"], trazer=False)
+            else:
+                digitar(valor, j["pid"])
+                if not sair and (c := campo.caixa):
+                    direto.chegou(j["id"], c.x + c.largura / 2, c.meio, valor, campo.valor)
         if sair:
             self.mao.teclas(sair, j["id"], trazer=False)
+
+    def _por_data(self, j: dict, campo: Campo, valor: str) -> None:
+        """Na data e na hora do próprio navegador, cada pedaço recebe o número dele. Escrito de uma vez, o texto
+        abriria o calendário no espaço antes da hora e, num navegador em inglês, trocaria o dia pelo mês."""
+        for i in range(len(campo.pedacos)):
+            pedaco, dito = em_pedacos(valor, campo.pedacos)[i]
+            if pedaco.valor == dito:
+                continue
+            if not self.mao.focar_ja(pedaco.ref):  # o cursor no pedaço de antes pode ter feito a página rolar
+                campo = self._mesmo_campo(self._ler(j["id"]), campo) or campo
+                pedaco, _ = em_pedacos(valor, campo.pedacos)[i]
+                self.mao.focar(pedaco.ref)
+            if dito:  # de “00” e de “pm”, basta a primeira
+                digitar(dito[0] if dito == "00" or dito.isalpha() else dito, j["pid"])
+            else:
+                self.mao.teclas("delete", j["id"], trazer=False)
+            self.mao.chegou(pedaco.ref, dito)
 
     @staticmethod
     def _mesmo_campo(tela: Tela, campo: Campo) -> Campo | None:
@@ -1442,14 +1557,17 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
             if iguais > 1:
                 raise NaoDeu(f"{motivo}: há {iguais} iguais. Use olhar e clicar_em, ou pedir_para_mostrar")
             raise self._veja(f"{motivo}. Procure o nome certo na leitura, ou use pedir_para_mostrar", tela, vista)
+        agora = tela
         if (pede or self._grava(alvo.rotulo)) and not so_abre:
             titulo = f"Clicar em “{alvo.rotulo}” em {tela.titulo}?"
-            nova = self._autorizar_gravar(j, tela, titulo, f"cliquei em {alvo.rotulo}")
-            alvo = nova.botao(alvo.rotulo)
+            agora = self._autorizar_gravar(j, tela, titulo, f"cliquei em {alvo.rotulo}")
+            alvo = agora.botao(alvo.rotulo)
             if not alvo:
                 raise NaoDeu("o botão sumiu antes do clique")
         elif normalizar(alvo.rotulo) not in LIVRES:
             self._licenca(j)
+        if agora.pagina and alvo in agora.botoes and not self._a_vista(agora, alvo):
+            alvo = self._trazer(j, agora, alvo, lambda lida: lida.botao(alvo.rotulo))
         if alvo.caixa:
             self.quadro.pulso(alvo.caixa.x + alvo.caixa.largura / 2, alvo.caixa.meio)
         if self.devagar:
@@ -1484,13 +1602,14 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
     def _apertar(self, j: dict, tela: Tela, alvo: Botao) -> bool:
         """Clica no botão, de preferência sem usar o mouse nem trazer a janela para a frente: a pessoa pode estar em
         outra. Se da outra vez isso não mudou nada, vai o mouse. Falso se o programa demorou a responder."""
-        centro = self._centro(j, alvo)
         if alvo.papel == "option":
             self.vez.esperar()
             self._clicar_na_opcao(j, alvo)
             return True
+        centro = self._centro(j, alvo)
+        tapado = lambda: self._tapado(j, tela, *centro, alvo.caixa, alvo.rotulo)  # noqa: E731
         try:
-            if centro and (j["id"], alvo.rotulo) in self.sem_efeito:
+            if centro and (j["id"], alvo.rotulo) in self.sem_efeito and not tapado():
                 with contextlib.suppress(Coberto):  # se algo tapa o botão, vai por acessibilidade
                     self._clique_no_botao(j, *centro)
                     return True
@@ -1512,7 +1631,7 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
         except ErroMao as erro:
             if erro.codigo == "TIMEOUT":
                 return False
-            if not erro.pode_repetir or not centro:
+            if not erro.pode_repetir or not centro or tapado():
                 raise
             self._clique_no_botao(j, *centro)  # nada tinha sido enviado, então pode repetir
         return True
@@ -1525,6 +1644,8 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
         if pede or self._grava(nome):
             self._pedir_para_gravar(j, f"Clicar em “{nome}” em {tela.titulo}?", f"cliquei em {nome}")
             self.mao.trazer_para_frente(j["id"])
+        if outro := self._tapado(j, tela, x, y, onde, nome):
+            raise NaoDeu(f"“{nome}” está embaixo de “{outro}”, que fica por cima da página. Use rolar e clique de novo")
         antes = {k["id"] for k in self.mao.janelas()}
         self._clique(j, x, y)
         self.vez.terminei()
@@ -2082,6 +2203,19 @@ def _caber(itens: list[str], limite: int) -> list[str]:
         comeco.append(item)
         usado += len(item)
     return [*comeco, "[…]", *reversed(fim)]
+
+
+def _outra_vez(item: Item, ficou: str) -> Item | None:
+    """O que escrever de novo no campo do site, se for o caso. Outro texto foi o site que pôs, e fica. Já o nosso pela
+    metade é letra que se perdeu, e numa data só se escreve de novo o número que não ficou certo."""
+    if item.campo.de_numero and ficou == item.valor.replace(",", "") != item.campo.valor:
+        return replace(item, valor=item.valor.replace(",", "."))  # navegador em inglês: 12,5 virou 125
+    return item if item.campo.pedacos or ficou and item.valor.startswith(ficou) else None
+
+
+def _no_meio(area: Caixa, y: float) -> bool:
+    """Longe da barra do topo, e com lugar embaixo para uma lista abrir?"""
+    return area.y + 0.15 * area.altura < y < area.y + 0.6 * area.altura
 
 
 def _a_opcao(valor: str, opcoes: tuple[Botao, ...]) -> Botao | None:

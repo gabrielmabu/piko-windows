@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import direto, leitura
-from .teclado import na_frente, tecla_na
+from .teclado import clicar, na_frente, tecla_na
 
 VERSAO_MINIMA = (1, 4, 0)
 LEMBRADAS = 30  # leituras de que ainda vale um endereço. Ninguém guarda uma tela por tanto tempo
@@ -237,10 +237,22 @@ class Mao:
             self.teclas("delete", janela_id, trazer=False)
         self.teclas(sair, janela_id, trazer=False)
 
+    def focar_ja(self, ref: str) -> bool:
+        """Só pelo caminho rápido. Falso se não deu, como quando a página andou depois da leitura."""
+        return self._direto(leitura.focar, ref)
+
     def focar(self, ref: str) -> dict:
-        if self._direto(leitura.focar, ref):
+        if self.focar_ja(ref):
             return {}
         return self.chamar("--headed", "focus", self._para_ele(ref))
+
+    def chegou(self, ref: str, dito: str) -> bool:
+        """Espera o que foi digitado aparecer nesse pedaço de uma data: “24”, “pm”. Falso se não apareceu."""
+        return self._direto(leitura.chegou, ref, dito)
+
+    def mostrar(self, ref: str) -> bool:
+        """Rola a página até ele aparecer. Falso se não deu."""
+        return self._direto(leitura.mostrar, ref)
 
     def escolher(self, ref: str, opcao: str, com_teclado: bool = False) -> dict:
         if self._direto(leitura.escolher, ref, opcao):
@@ -271,8 +283,11 @@ class Mao:
     # --- mouse, janelas e área de transferência ---
 
     def clicar_no_ponto(self, x: float, y: float, botao: str = "left", vezes: int = 1) -> dict:
-        ponto = f"--xy={round(x)},{round(y)}"
-        return self.chamar("--headed", "mouse-click", ponto, "--button", botao, "--count", str(vezes))
+        """Na hora. Pelo agent-desktop leva quase um décimo de segundo, e uma página que rola já teria andado."""
+        x, y = round(x), round(y)
+        if clicar(x, y, botao, vezes):
+            return {}
+        return self.chamar("--headed", "mouse-click", f"--xy={x},{y}", "--button", botao, "--count", str(vezes))
 
     def arrastar(self, de: tuple[float, float], ate: tuple[float, float]) -> dict:
         a, b = (f"{round(p[0])},{round(p[1])}" for p in (de, ate))

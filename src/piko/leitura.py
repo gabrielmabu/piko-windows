@@ -99,7 +99,9 @@ def _valor(saber: Callable) -> str:
     if saber(SENHA):
         return ""
     escrito = saber(ESCRITO) or ""
-    if not escrito and saber(FAIXA) and (numero := saber(NUMERO)) is not None:
+    # Vazio, o campo de número de um site diz “0”, ou “nan”. O que vale é o que está escrito nele.
+    vazio = PAPEIS.get(saber(TIPO)) == "incrementor" and saber(VALOR)
+    if not escrito and not vazio and saber(FAIXA) and (numero := saber(NUMERO)) is not None and numero == numero:
         return str(int(numero)) if float(numero).is_integer() else str(numero)
     # O campo de texto rico põe um fim de parágrafo que a pessoa não escreveu.
     return escrito.removesuffix("\r") if (saber(CLASSE) or "").lower().startswith("richedit") else escrito
@@ -174,6 +176,7 @@ if NO_WINDOWS:
 
     from .direto import AParte, escolher_na_lista, trocar_texto
     from .teclado import _campo_com_foco, _classe, _perguntar
+    from .tela import no_pedaco
 
     _P, _HR = ctypes.c_void_p, ctypes.HRESULT
     _PP, _PI = ctypes.POINTER(_P), ctypes.POINTER(ctypes.c_int)
@@ -216,9 +219,10 @@ if NO_WINDOWS:
     # De uma parte, para agir nela. O que ela sabe fazer é outro objeto: receber um valor, marcar e dizer se está.
     _receber_o_cursor, _tem_o_cursor = _metodo(3), _metodo(26, _PI)
     _de_novo, _controle_dela, _o_que_faz = _metodo(9, _P, _PP), _metodo(36, _PP), _metodo(14, ctypes.c_int, _P, _PP)
-    _por_valor, _marcar, _marcada_agora = _metodo(3, _P), _metodo(3), _metodo(4, _PI)
+    _por_valor, _marcar, _marcada_agora, _rolar_ate = _metodo(3, _P), _metodo(3), _metodo(4, _PI), _metodo(3)
     DE_VALOR = 10002, _codigo_de("{a94cd8b1-0844-4cd6-9d2d-640537ab39e9}")
     DE_MARCA = 10015, _codigo_de("{94cf8058-9b8d-4ab9-8bfd-4cd0a33c8c70}")
+    DE_ROLAR = 10017, _codigo_de("{b488300f-d015-4f19-9c29-bb595e3645ef}")
 
     _daqui = threading.local()  # os objetos do Windows são da thread que os criou
 
@@ -457,6 +461,29 @@ if NO_WINDOWS:
 
         return _na_mesma(ref, quem, por)
 
+    def chegou(ref: str, quem: tuple, dito: str) -> bool:
+        """Espera esse pedaço de uma data ficar com o que foi digitado, ou vazio. As teclas vão para uma fila, e pôr o
+        cursor noutro pedaço passa na frente delas."""
+        parte = next((partes[ref] for partes in _a_mao.values() if ref in partes), None)
+
+        def olhar() -> bool:
+            agora = _P()
+            _de_novo(parte, _daqui.so_ela, ctypes.byref(agora))
+            try:
+                return no_pedaco(_valor(_de(agora))) == dito
+            finally:
+                _soltar(agora)
+
+        try:
+            return bool(parte) and _a_parte(lambda: _ate(olhar, 1), 3)
+        except Exception as erro:
+            _nao_deu("esperei", erro)
+            return False
+
+    def mostrar(ref: str, quem: tuple) -> bool:
+        """Rola a página até ela, sem mexer no cursor nem no mouse."""
+        return _na_mesma(ref, quem, lambda parte: _com_o_que_faz(parte, DE_ROLAR, lambda dela: not _rolar_ate(dela)))
+
     def escrever(ref: str, quem: tuple, texto: str) -> bool:
         """Troca o que está escrito nela. Quem leu a tela depois é que sabe se o programa aceitou."""
 
@@ -509,6 +536,12 @@ else:
         return None
 
     def focar(ref: str, quem: tuple) -> bool:
+        return False
+
+    def chegou(ref: str, quem: tuple, dito: str) -> bool:
+        return False
+
+    def mostrar(ref: str, quem: tuple) -> bool:
         return False
 
     def escrever(ref: str, quem: tuple, texto: str) -> bool:

@@ -2,7 +2,7 @@ import datetime as dt
 
 import pytest
 
-from piko.formatos import ValorInvalido, adivinhar, cnpj, cpf, data, iguais, preparar
+from piko.formatos import ValorInvalido, adivinhar, cnpj, cpf, data, do_calendario, iguais, preparar
 
 HOJE = dt.date(2026, 12, 21)
 
@@ -57,6 +57,51 @@ def test_data(entrada, dia):
 def test_data_invalida(entrada):
     with pytest.raises(ValorInvalido):
         data(entrada, HOJE)
+
+
+@pytest.mark.parametrize(
+    ("guarda", "entrada", "saida"),
+    [
+        ("dia", "24/12/2026", "24/12/2026"),
+        ("dia", "2026-12-24", "24/12/2026"),
+        ("dia", "amanhã", "22/12/2026"),
+        ("dia", dt.datetime(2026, 12, 24, 10, 0), "24/12/2026"),
+        ("dia", " ", ""),
+        ("mes", "12/2026", "12/2026"),
+        ("mes", "2026-02", "02/2026"),
+        ("mes", "3/2026", "03/2026"),
+        ("mes", "24/12/2026", "12/2026"),
+        ("hora", "14:30", "14:30"),
+        ("hora", "14:30:59", "14:30"),
+        ("hora", "8h05", "08:05"),
+        ("hora", "9h", "09:00"),
+        ("dia e hora", "24/12/2026 14:30", "24/12/2026 14:30"),
+        ("dia e hora", "2026-12-24T14:30", "24/12/2026 14:30"),
+        ("dia e hora", "amanhã às 9h15", "22/12/2026 09:15"),
+        ("dia e hora", "24/12, 14h", "24/12/2026 14:00"),
+    ],
+)
+def test_nos_campos_de_data_e_hora_do_navegador(guarda, entrada, saida):
+    assert do_calendario(entrada, guarda, HOJE) == saida
+
+
+@pytest.mark.parametrize(
+    ("guarda", "entrada"),
+    [
+        ("dia", "31/02/2026"),
+        ("mes", "13/2026"),
+        ("mes", "dezembro"),
+        ("hora", "25:00"),
+        ("hora", "24/12"),
+        ("hora", "14:3"),
+        ("dia e hora", "24/12/2026"),
+        ("dia e hora", "14:30"),
+        ("dia e hora", "24/12/2026 14:60"),
+    ],
+)
+def test_data_e_hora_que_o_navegador_nao_aceitaria(guarda, entrada):
+    with pytest.raises(ValorInvalido):
+        do_calendario(entrada, guarda, HOJE)
 
 
 def test_formato_de_data():

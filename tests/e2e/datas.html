@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Campos do navegador</title>
+<style>
+  body { font: 16px Arial, sans-serif; margin: 20px; }
+  label { display: block; margin: 14px 0; }
+  fieldset label { display: inline; }
+  .sem-botao::-webkit-calendar-picker-indicator { display: none; }
+</style>
+<body>
+<label>Cliente <input></label>
+<label>De <input type="date"></label>
+<label>Até <input type="date" value="2026-01-31"></label>
+<label>Quantidade <input type="number"></label>
+<label>Desconto <input type="number" step="0.01" value="1.5"></label>
+<label>Competência <input type="month"></label>
+<label>Hora <input type="time"></label>
+<label>Saída <input type="time" class="sem-botao" value="00:10"></label>
+<label>Entrega <input type="datetime-local"></label>
+<label>Neste ano <input type="date" min="2026-01-01" max="2026-12-31" value="2026-03-01"></label>
+<fieldset>
+  <legend>Nascimento</legend>
+  <label>Dia <input type="number"></label>
+  <label>Mês <input type="number"></label>
+  <label>Ano <input type="number"></label>
+</fieldset>
+<label>Busca <input type="search"></label>
+<label>E-mail <input type="email"></label>
+<label>Telefone <input type="tel"></label>
+<script>
+let n = 0;
+const campos = [...document.querySelectorAll("input")], nome = (c) => c.parentElement.textContent.trim();
+const manda = () => fetch("/", { method: "POST", body: JSON.stringify([++n, campos.map((c) => [nome(c), c.value])]) });
+for (const c of campos) c.oninput = c.onchange = manda;
+manda();
+</script>
+</body>
+</html>

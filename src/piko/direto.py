@@ -369,10 +369,10 @@ if NO_WINDOWS:
     # IID_IDispatch
     _DESPACHO = (ctypes.c_byte * 16).from_buffer_copy(bytes.fromhex("0004020000000000c000000000000046"))
     _soltar = ctypes.WINFUNCTYPE(ctypes.c_ulong)(2, "Release")
-    DESLIGADO, COM_FOCO, SO_LER, FORA = 0x1, 0x4, 0x40, 0x18000
+    DESLIGADO, COM_FOCO, SO_LER, FORA, FOCAVEL = 0x1, 0x4, 0x40, 0x18000, 0x100000
     # O programa não faz isso, ou aquilo já não existe. Qualquer outro erro pode ter vindo depois de o clique valer.
     RECUSAS = {-2147352573, -2147467263, -2147024809, -2147467259, -2147220995}
-    DE_ESCREVER = {42, 46}  # caixa de texto e lista
+    DE_ESCREVER = {42, 46, 52}  # caixa de texto, lista e número
     DE_CLICAR = {12, 30, 34, 36, 37, 42, 43, 44, 45, 46, 56, 57, 62}  # botão, link, item de menu e de lista, aba, campo
 
     class _Parte:
@@ -458,7 +458,7 @@ if NO_WINDOWS:
 
     def _campo_no_ponto(janela: str, x: float, y: float) -> _Parte | None:
         partes = _de_baixo_para_cima(_no_ponto(_numero(janela), x, y), 3)
-        return next((p for p in partes if p.papel in DE_ESCREVER), None)
+        return next((p for p in partes if p.papel in DE_ESCREVER and p.estado & FOCAVEL), None)
 
     def focar(janela: str, x: float, y: float, nome: str, caixa: tuple[float, float, float, float]) -> bool:
         """Põe o cursor no campo da página que está nesse ponto, se for mesmo ele: o do mesmo lugar, do mesmo tamanho e
@@ -486,6 +486,19 @@ if NO_WINDOWS:
         except Exception:
             return False
 
+    def esta_la(janela: str, x: float, y: float, caixa: tuple[float, float, float, float]) -> bool:
+        """O que está nesse ponto da página, sem nada por cima, é o que tem esse lugar e esse tamanho?"""
+
+        def fazer() -> bool:
+            with _pixels_reais():
+                partes = _de_baixo_para_cima(_no_ponto(_numero(janela), x, y))
+                return any(all(abs(a - b) <= 3 for a, b in zip(p.lugar(), caixa, strict=True)) for p in partes)
+
+        try:
+            return _a_parte(fazer, 1)
+        except Exception:
+            return False
+
     def chegou(janela: str, x: float, y: float, texto: str, era: str = "") -> bool:
         """Espera o que foi digitado aparecer inteiro no campo da página que está nesse ponto. As teclas vão para uma
         fila, e o que se pede por aqui passa na frente delas: com o navegador ocupado, o cursor já estaria no campo
@@ -494,6 +507,9 @@ if NO_WINDOWS:
         def fazer() -> bool:
             with _pixels_reais():
                 parte = _campo_no_ponto(janela, x, y)
+            if parte and paciencia(texto, era, parte.valor) and not parte.estado & COM_FOCO:
+                time.sleep(0.3)  # o cursor foi para outro lugar, e não dá para ver as letras
+                return False
             visto, desde = None, time.monotonic()
             limite = desde + 3
             while parte and time.monotonic() < limite:
@@ -552,6 +568,9 @@ else:
 
     def focar(janela: str, x: float, y: float, nome: str, caixa: tuple[float, float, float, float]) -> bool:
         return False
+
+    def esta_la(janela: str, x: float, y: float, caixa: tuple[float, float, float, float]) -> bool:
+        return True
 
     def chegou(janela: str, x: float, y: float, texto: str, era: str = "") -> bool:
         return False

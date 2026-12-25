@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 
-from .formatos import ValorInvalido, adivinhar, iguais, preparar, sim_ou_nao
+from .formatos import ValorInvalido, adivinhar, do_calendario, iguais, preparar, sim_ou_nao
 from .perfil import Perfil
 from .tela import Campo
 from .texto import contem, normalizar
@@ -159,8 +159,12 @@ def conferir_valor(campo: Campo, valor, perfil: Perfil, hoje: dt.date | None = N
         if len(achadas) != 1:
             raise ValorInvalido(f"“{texto}” não está na lista: {', '.join(_parecidas(texto, campo.opcoes))}")
         return achadas[0], "texto"
+    if campo.guarda:
+        return do_calendario(valor, campo.guarda, hoje), "data" if campo.guarda == "dia" else "texto"
     ajuste = perfil.ajuste(campo.rotulo)
     tipo = ajuste.tipo or adivinhar(campo.rotulo)
+    if campo.de_numero and tipo == "texto" and re.search(r"\d[.,]\d", str(valor)):
+        tipo = "numero"  # ele mostra 1.234,50, e o site não recebe nada
     return preparar(valor, tipo, ajuste.formato, hoje), tipo
 
 

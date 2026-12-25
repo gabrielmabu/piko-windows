@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Cadastro comprido</title>
+<style>body { font: 16px Arial, sans-serif; margin: 80px 20px; } section { margin-bottom: 260px; }
+  header, footer { position: fixed; top: 0; left: 0; right: 0; height: 60px; z-index: 10; }
+  footer { top: auto; bottom: 0; } header button, footer button { width: 100%; height: 100%; }</style>
+<body>
+<header><button onclick="mudou('Barra', ++toques)">Sair</button></header>
+<footer><button onclick="mudou('Barra', ++toques)">Cancelar</button></footer>
+<script src="listas.js"></script>
+<section><label>Cliente <input data-nome="Cliente"></label></section>
+<section id="modulo"></section>
+<section><label>Cidade <input data-nome="Cidade"></label></section>
+<section><p>Período</p>
+  <div class="caixa" role="combobox" aria-expanded="false" id="caixa-periodo">
+    <input class="larga" id="periodo" type="text" aria-autocomplete="list" aria-label="Período"></div></section>
+<section><label><input type="checkbox" data-nome="Urgente"> Urgente</label></section>
+<section><label>Vencimento <input type="date" data-nome="Vencimento"></label></section>
+<section id="formato"></section>
+<section><label>Observação <input data-nome="Observação"></label></section>
+<section><label>Filial <select data-nome="Filial"><option></option><option>Matriz</option><option>Recife</option></select></label></section>
+<section><label>Entrega <input data-nome="Entrega"></label></section>
+<button onclick="mudou('Salvo', `${++vezes}`)">Salvar cadastro</button>
+<script>
+if (location.search) document.documentElement.style.scrollBehavior = "smooth";
+const em = (id) => document.getElementById(id), valores = {};
+let n = 0, vezes = 0, toques = 0;
+const mudou = (nome, valor) => {
+  valores[nome] = valor;
+  fetch("/", { method: "POST", body: JSON.stringify({ n: ++n, ...valores }) });
+};
+const doCampo = (c) => c.type === "checkbox" ? c.checked ? "sim" : "não" :
+  c.type === "date" ? c.value.split("-").reverse().join("/") : c.value;
+for (const c of document.querySelectorAll("[data-nome]")) c.oninput = c.onchange = () => mudou(c.dataset.nome, doCampo(c));
+const opcoes = ["Compras", "Estoque", "Financeiro", ...Array.from({ length: 12 }, (_, i) => `Relatório ${i + 1}`)];
+comTextoSolto(em("modulo"), "Módulo", opcoes, (v) => mudou("Módulo", v));
+comFiltro(em("periodo"), em("caixa-periodo"), ["Mês passado", "Este mês", "Este ano"], (v) => { em("periodo").value = v; },
+  (v) => mudou("Período", v));
+comBotao(em("formato"), "Formato", ["Excel", "PDF", "Texto"], (v) => mudou("Formato", v));
+let posto = 0; // o teste pede: rola até a lista ficar embaixo da barra do topo ou do rodapé
+setInterval(async () => {
+  const { vez, lista, barra } = await (await fetch("/onde")).json();
+  if (vez === posto) return;
+  const c = document.querySelector(lista).getBoundingClientRect(), lugar = barra < 0 ? innerHeight + barra : barra;
+  scrollBy({ top: (c.top + c.bottom) / 2 - lugar, behavior: "instant" });
+  posto = vez;
+  mudou("posto", vez);
+}, 100);
+</script>
+</body>
+</html>

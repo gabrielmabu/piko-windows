@@ -18,6 +18,13 @@ O Piko para celular tem as novidades dele em [outro repositório](https://github
 - **Com o computador ocupado, nome nenhum sai cortado num site.** O Piko punha o cursor no campo seguinte antes de o
   navegador terminar de escrever: "Mercado São João" virava "Mer", e o resto caía no outro campo. Agora ele espera o
   texto aparecer inteiro, o que leva centésimos de segundo.
+- **Formulário de site mais comprido que a tela** agora vai em um terço do tempo: nove campos caíram de 9 segundos para
+  3. O Piko leva a página até cada campo. E o clique numa lista não cai mais na barra que fica parada no topo ou no
+  rodapé do site, por cima dela: antes podia apertar o "Cancelar".
+- **Preenche data, mês e hora de site,** aqueles campos com o desenho de um calendário ou de um relógio. Antes, a data
+  entrava, mas o Piko dizia que não. O mês e a hora não entravam, e o calendário ficava aberto por cima do resto.
+  Agora um formulário com sete deles leva 2 segundos. E um valor como 1.234,50, num campo que só aceita número, não some
+  mais.
 - **Ensinar uma tarefa ficou mais certeiro quando o site ou o computador demora.** O que a página já traz preenchido,
   como a data de hoje, não vira mais um passo seu. O clique numa página que acabou de abrir sai com o nome certo. E o
   arquivo que o Bloco de Notas mostra primeiro como "Sem título" é anotado com o nome dele.

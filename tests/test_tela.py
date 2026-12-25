@@ -3,7 +3,7 @@ from arvores import arvore, campo, no, texto
 
 from piko.executor import ler_janela
 from piko.mao import ErroMao
-from piko.tela import TelaMudou, ler, limpar_rotulo
+from piko.tela import TelaMudou, em_pedacos, ler, limpar_rotulo, no_pedaco
 
 
 def nomes(dados, **opcoes):
@@ -184,6 +184,126 @@ def test_no_firefox_a_lista_do_site_abre_fora_da_pagina():
     assert [(o.rotulo, o.ref) for o in tela.abertas] == [("Matriz", "@o1"), ("Recife", "@o2")]
     solta["states"] = ["collapsed"]
     assert not ler(dados).abertas
+
+
+def pagina(*itens, **mais):
+    raiz = no("document", "Vendas", 0, 70, 800, 500, children=list(itens), native_id={"value": "RootWebArea"})
+    return arvore(raiz, titulo="Vendas - Google Chrome", **mais)
+
+
+def pedacos(ditos, fim=""):
+    """{“Dia”: “24”} vira as partes que o navegador conta, na ordem."""
+    for i, (nome, valor) in enumerate(ditos.items()):
+        papel = "textfield" if nome == "AM/PM" else "incrementor"
+        yield campo(nome + fim, 20 + 30 * i, 90, f"@{nome}", valor, 25, papel=papel)
+
+
+def do_chrome(nome, valor="", papel="textfield", botao=True, **ditos):
+    """Os pedaços vêm em dois blocos sem nome, e cada um diz também o nome do campo."""
+    dentro = [no("group", children=[no("group", children=list(pedacos(ditos, f" {nome}")))])]
+    dentro += [no("menubutton", f"Mostrar seletor {nome}", 300, 90, 20, ref_id="@b")] if botao else []
+    return campo(nome, 9, 90, "@c", valor, papel=papel, children=dentro)
+
+
+def do_navegador_firefox(nome, ditos):
+    dentro = [*pedacos(ditos), no("menubutton", "Calendar", 300, 90, 20, ref_id="@b")]
+    um = no("group", nome, 9, 90, 200, ref_id="@c", children=dentro)
+    return no("group", nome, 0, 90, 300, ref_id="@fora", children=[texto(nome, 0, 90), um])
+
+
+NOITE = {"Hours": "02", "Minutes": "30", "AM/PM": "PM"}
+
+
+@pytest.mark.parametrize(
+    ("um", "guarda", "valor"),
+    [
+        (do_chrome("De", "2026-12-24", Dia="24", Mês="12", Ano="2026"), "dia", "24/12/2026"),
+        (do_chrome("De", Dia="0", Mês="0", Ano="0"), "dia", ""),  # vazio
+        (do_chrome("De", Dia="24", Mês="12", Ano="0"), "dia", ""),  # falta o ano
+        (do_chrome("De", "2026-01-31", Dia="24", Mês="12", Ano="2026"), "dia", "24/12/2026"),  # o inteiro atrasa
+        (do_chrome("De", "2026-01", Mês="dezembro", Ano="2026"), "mes", "12/2026"),
+        (do_chrome("De", "2026-12", Mês="joulukuu", Ano="2026"), "mes", "12/2026"),
+        (do_chrome("De", papel="group", Horas="00", Minutos="05"), "hora", "00:05"),
+        (do_chrome("De", papel="group", Horas="0", Minutos="0"), "hora", ""),
+        (do_chrome("De", papel="group", botao=False, Horas="14", Minutos="30", Segundos="09"), "hora", "14:30"),
+        (
+            do_chrome("De", "2026-12-24T14:30", Dia="24", Mês="12", Ano="2026", Horas="14", Minutos="30"),
+            "dia e hora",
+            "24/12/2026 14:30",
+        ),
+        (do_navegador_firefox("De", {"Month": "12", "Day": "24", "Year": "2026"}), "dia", "24/12/2026"),
+        (do_navegador_firefox("De", {"Month": "", "Day": "", "Year": ""}), "dia", ""),
+        (do_navegador_firefox("De", NOITE), "hora", "14:30"),
+        (do_navegador_firefox("De", {**NOITE, "Hours": "12"}), "hora", "12:30"),
+        (do_navegador_firefox("De", {"Hours": "12", "Minutes": "05", "AM/PM": "AM"}), "hora", "00:05"),
+        (do_navegador_firefox("De", {**NOITE, "AM/PM": "--"}), "hora", ""),
+        (
+            do_navegador_firefox("De", {"Month": "12", "Day": "24", "Year": "2026", **NOITE}),
+            "dia e hora",
+            "24/12/2026 14:30",
+        ),
+    ],
+)
+def test_data_do_navegador_e_um_campo_so_do_jeito_que_a_pessoa_ve(um, guarda, valor):
+    """Ele conta o dia, o mês e o ano como três campos de número, e o valor como 2026-12-24."""
+    tela = ler(pagina(um, campo("Cliente", 9, 200, "@z")))
+    assert [(c.rotulo, c.tipo, c.guarda, c.valor) for c in tela.campos] == [
+        ("De", "texto", guarda, valor),
+        ("Cliente", "texto", "", ""),
+    ]
+    assert tela.campos[0].ref == "@c" and not tela.botoes
+
+
+def test_o_cursor_num_pedaco_da_data_esta_no_campo_dela():
+    um = do_chrome("De", Dia="24", Mês="12", Ano="2026")
+    um["children"][0]["children"][0]["children"][1]["states"] = ["focused"]
+    tela = ler(pagina(um))
+    assert tela.foco == ("textfield", "De") and not tela.foco_secreto
+
+
+def test_data_com_nome_de_segredo_tambem_fica_escondida():
+    um = do_chrome("Senha do dia", "1987-11-13", Dia="13", Mês="11", Ano="1987")
+    um["children"][0]["children"][0]["children"][1]["states"] = ["focused"]
+    tela = ler(pagina(um, campo("Cliente", 9, 200, "@z")))
+    assert [c.rotulo for c in tela.campos] == ["Cliente"] and tela.secretos == 1 and tela.foco_secreto
+    assert "1987" not in str(tela)
+
+
+@pytest.mark.parametrize(
+    "mais", [[], [no("menubutton", "Opções", 300, 90, 20, ref_id="@b"), campo("Obs.", 9, 120, "@o")]]
+)
+def test_dia_mes_e_ano_em_campos_soltos_continuam_tres(mais):
+    ditos = {"Dia": "24", "Mês": "12", "Ano": "2026"}
+    soltos = no("group", "Nascimento", 0, 90, 300, ref_id="@g", children=[*pedacos(ditos), *mais])
+    tela = ler(pagina(soltos))
+    assert [(c.rotulo, c.valor, c.de_numero) for c in tela.campos][:3] == [(n, v, True) for n, v in ditos.items()]
+    assert not any(c.guarda for c in tela.campos) and len(tela.campos) == 3 + bool(mais)
+
+
+@pytest.mark.parametrize(
+    ("valor", "digitados"),
+    [
+        ("24/12/2026 14:30", ["30", "02", "2026", "24", "12", "pm"]),
+        ("01/02/2027 00:05", ["05", "12", "2027", "01", "02", "am"]),
+        ("01/02/2027 12:00", ["00", "12", "2027", "01", "02", "pm"]),
+        ("", [""] * 6),
+    ],
+)
+def test_cada_pedaco_recebe_o_dele_do_fim_para_o_comeco(valor, digitados):
+    """Em inglês, o mês vem antes do dia, e há AM e PM."""
+    um = do_navegador_firefox("De", {"Month": "", "Day": "", "Year": "", "Hours": "", "Minutes": "", "AM/PM": "--"})
+    assert [dito for _, dito in em_pedacos(valor, ler(pagina(um)).campos[0].pedacos)] == digitados
+
+
+@pytest.mark.parametrize(
+    ("escrito", "tem"),
+    [
+        ("24", "24"), ("5", "05"), ("00", "00"), ("2026", "2026"), ("PM", "pm"), ("a.m.", "am"), ("Dezembro", "12"),
+        ("August", "08"), ("12 – dezembro", "12"), ("0", ""), ("--", ""), ("", ""), ("joulukuu", "joulukuu"),
+    ],
+)  # fmt: skip
+def test_o_que_ha_num_pedaco_da_data(escrito, tem):
+    assert no_pedaco(escrito) == tem
 
 
 def test_documento_de_outro_programa_nao_e_pagina():

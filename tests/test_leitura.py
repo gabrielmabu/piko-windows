@@ -9,7 +9,7 @@ from piko import leitura
 from piko.mao import ErroMao, Mao
 
 BOTAO, CAIXA, ESCRITA, IMAGEM, LISTA, BOLINHA, TEXTO_SOLTO = 50000, 50002, 50004, 50006, 50008, 50013, 50020
-GRUPO, LINHA, DOCUMENTO, PAINEL, BARRA = 50026, 50029, 50030, 50033, 50015
+GRUPO, LINHA, DOCUMENTO, PAINEL, BARRA, DE_NUMERO = 50026, 50029, 50030, 50033, 50015, 50016
 
 
 def parte(tipo, etiqueta="", **respostas):
@@ -76,6 +76,10 @@ def test_numero_e_texto_rico():
     assert parte(BARRA, FAIXA=True, NUMERO=50.0, NUMERO_SO_LER=False)["value"] == "50"
     assert parte(BARRA, FAIXA=True, NUMERO=0.5)["value"] == "0.5"
     assert "value" not in parte(BARRA, NUMERO=0.0)
+    assert parte(DE_NUMERO, FAIXA=True, NUMERO=3.0)["value"] == "3"
+    assert parte(DE_NUMERO, VALOR=True, ESCRITO="1,5", FAIXA=True, NUMERO=1.5)["value"] == "1,5"
+    assert "value" not in parte(DE_NUMERO, VALOR=True, ESCRITO="", FAIXA=True, NUMERO=0.0)  # vazio, num site
+    assert "value" not in parte(DE_NUMERO, FAIXA=True, NUMERO=float("nan"))
     assert parte(DOCUMENTO, CLASSE="RichEdit20W", ESCRITO="oi\r")["value"] == "oi"
     assert parte(DOCUMENTO, CLASSE="Edit", ESCRITO="oi\r")["value"] == "oi\r"
 

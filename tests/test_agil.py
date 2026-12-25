@@ -147,8 +147,8 @@ class Windows:
 def mesa_nova(tmp_path, monkeypatch, tempo_de_mentira):
     monkeypatch.setenv("PIKO_PASTA", str(tmp_path))
 
-    def montar(respostas=(True,) * 9, **mais):
-        w, cartoes, fila = Windows(), [], list(respostas)
+    def montar(respostas=(True,) * 9, quem=Windows, **mais):
+        w, cartoes, fila = quem(), [], list(respostas)
         w.__dict__.update(mais)
 
         def autorizar(titulo, detalhes, sempre=""):
@@ -551,6 +551,306 @@ def test_quanto_vale_esperar_pelas_letras(texto, era, tem, espera):
     assert direto.paciencia(texto, era, tem) == espera
 
 
+class Comprida(Windows):
+    """Um formulário maior que a tela. Para ver um campo a página rola, aos poucos, e tudo sai do lugar."""
+
+    def __init__(self):
+        super().__init__()
+        self.campos = {f"Campo {n}": "" for n in range(1, 9)}
+        self.rolou, self.passos, self.cursor, self.lidos = 0, [], "", {}
+        self.demora = 0  # quantas olhadas até a página começar a rolar
+
+    def alto(self, nome):
+        return 100 + 260 * [*self.campos, "Salvar"].index(nome) - self.rolou
+
+    def a_vista(self, nome):
+        return 60 <= self.alto(nome) < 580
+
+    def rolar_ate(self, nome):
+        falta = self.alto(nome) - 300
+        self.passos = [self.rolou + falta * parte for parte in (*[0] * self.demora, 0.5, 0.85, 0.95, 1)]
+
+    def andar(self):
+        super().andar()
+        self.rolou = self.passos.pop(0) if self.passos else self.rolou
+
+    def arvore(self, janela, prazo_ms=0):
+        self.leituras.append(janela)
+        time.sleep(0.06)
+        self.andar()
+        ref = f"@s{len(self.leituras)}:"
+        self.lidos |= {f"{ref}{nome}": self.alto(nome) for nome in (*self.campos, "Salvar")}
+        itens = [no("button", "Salvar", 400, self.alto("Salvar"), ref_id=f"{ref}Salvar")]
+        for nome, valor in self.campos.items():
+            estados = [] if self.a_vista(nome) else ["offscreen"]
+            itens.append(campo(nome, 400, self.alto(nome), f"{ref}{nome}", valor, states=estados))
+        raiz = {"value": "RootWebArea"}
+        return arvore(no("document", "Sistema", 0, 60, 800, 540, children=itens, native_id=raiz), titulo="Sistema")
+
+    def foto(self, janela):
+        time.sleep(0.04)
+        return Image.effect_noise((800, 600), 90).convert("RGB"), dict(ONDE)  # sempre diferente da de antes
+
+    def mostrar(self, ref):
+        self.andar()
+        nome = ref.partition(":")[2]
+        if self.lidos[ref] != self.alto(nome):
+            return False  # saiu do lugar em que foi lido, e já pode ser outro
+        if not self.a_vista(nome):  # senão, o navegador não rola
+            self.rolar_ate(nome)
+        return True
+
+    def nome_em(self, x, y):
+        self.andar()
+        ali = [n for n in (*self.campos, "Salvar") if self.a_vista(n) and 0 <= y - self.alto(n) < 24]
+        return ali[0] if ali and 400 <= x < 600 else ""
+
+    def focar_no_ponto(self, janela, x, y, nome, caixa):
+        self.cursor = self.nome_em(x, y)
+        self.passos = self.passos or [self.rolou + 30]  # muito site ajeita a página quando o cursor entra num campo
+        return self.cursor == nome
+
+    def focar(self, ref):
+        self.cursor = ref.partition(":")[2]
+        self.rolar_ate(self.cursor)
+        self.feito.append(("focar", self.cursor))
+
+
+def test_no_formulario_comprido_cada_valor_cai_no_campo_dele(mesa_nova, monkeypatch):
+    w, f, usar, _ = mesa_nova(quem=Comprida)
+    monkeypatch.setattr(direto, "focar", w.focar_no_ponto)
+    monkeypatch.setattr(direto, "esta_la", lambda janela, x, y, caixa: bool(w.nome_em(x, y)))
+    monkeypatch.setattr(modulo, "digitar", lambda dito, pid: w.campos.update({w.cursor: dito}))
+    certos = {f"Campo {n}": f"valor {n}" for n in (1, 7, 2, 8, 4, 5)}
+    saida, erro = usar("preencher", janela="j1", campos=[{"campo": n, "valor": v} for n, v in certos.items()])
+    assert not erro and all(c["conferido"] for c in saida["campos"]), saida
+    assert {n: v for n, v in w.campos.items() if v} == certos
+    w.rolou = 0
+    assert not usar("clicar", janela="j1", botao="Salvar")[1]
+    assert ("acionar", "Salvar") in w.feito and not feitos(w, "focar", "clicar", "mouse")  # nada pelo caminho lento
+
+
+class ComBarras(Comprida):
+    """A mesma página, só com listas que o site desenha, e com uma barra parada no topo e outra no rodapé, por cima do
+    que rola."""
+
+    OPCOES = ("Compras", "Estoque", "Financeiro")
+
+    def __init__(self):
+        super().__init__()
+        self.aberta, self.toques, self.presa, self.andando = "", 0, False, 0
+
+    def coisas(self):
+        """(nome, papel, caixa) de tudo, do que está por cima para o que está por baixo."""
+        yield "Sair", "button", (0, 60, 800, 60)
+        yield "Cancelar", "button", (0, 540, 800, 60)
+        for i, nome in enumerate(self.OPCOES if self.aberta else ()):
+            yield nome, "option", (400, self.alto(self.aberta) + 24 + 30 * i, 200, 30)
+        for nome in self.campos:
+            yield nome, "combobox", (400, self.alto(nome), 200, 24)
+
+    def no_ponto(self, x, y):
+        self.andar()
+        dentro = ((n, p, c) for n, p, c in self.coisas() if c[0] <= x < c[0] + c[2] and c[1] <= y < c[1] + c[3])
+        return next(dentro, ("", "", ())) if 60 <= y < 600 else ("", "", ())
+
+    def arvore(self, janela, prazo_ms=0):
+        self.leituras.append(janela)
+        time.sleep(0.06)
+        self.andar()
+        ref, itens, opcoes = f"@s{len(self.leituras)}:", [], []
+        for nome, papel, caixa in self.coisas():
+            self.lidos[ref + nome] = caixa[1]
+            mais = {"value": self.campos[nome]} if self.campos.get(nome) else {}
+            estados = [] if 60 <= caixa[1] < 600 else ["offscreen"]
+            estados += ["expanded"] if nome == self.aberta else []
+            (opcoes if papel == "option" else itens).append(
+                no(papel, nome, *caixa, ref_id=ref + nome, states=estados, **mais)
+            )
+        itens += [no("listbox", "", 400, 0, 200, 90, children=opcoes)] if opcoes else []
+        raiz = {"value": "RootWebArea"}
+        return arvore(no("document", "Sistema", 0, 60, 800, 540, children=itens, native_id=raiz), titulo="Sistema")
+
+    def rolar_ate(self, nome):
+        if not self.presa:
+            super().rolar_ate(nome)
+
+    def clicar_no_ponto(self, x, y, *_):
+        nome, papel, _ = self.no_ponto(x, y)
+        self.toques += papel == "button"
+        self.andando += bool(self.passos)
+        if papel == "option":
+            self.campos[self.aberta] = nome
+        self.aberta = nome if papel == "combobox" else ""
+
+    def teclas(self, teclas, *_, **__):
+        if teclas == "down" and self.cursor:
+            self.aberta = self.cursor
+
+
+@pytest.fixture
+def com_barras(mesa_nova, monkeypatch):
+    w, f, usar, _ = mesa_nova(quem=ComBarras)
+    monkeypatch.setattr(direto, "esta_la", lambda janela, x, y, caixa: w.no_ponto(x, y)[2] == caixa)
+    monkeypatch.setattr(direto, "nomes_no_ponto", lambda janela, x, y: [n for n in w.no_ponto(x, y)[:1] if n])
+    monkeypatch.setattr(direto, "focar", lambda janela, x, y, nome, caixa: False)
+    monkeypatch.setattr(
+        modulo, "opcao_no_ponto", lambda x, y: w.no_ponto(x, y)[0] if w.no_ponto(x, y)[1] == "option" else ""
+    )
+    monkeypatch.setattr(modulo, "digitar", lambda dito, pid: None)
+    return w, f, usar
+
+
+@pytest.mark.parametrize("altura", [70, 90, 300, 440, 500, 560, 590])
+@pytest.mark.parametrize(("presa", "demora"), [(False, 0), (False, 8), (True, 0)])
+def test_a_lista_perto_da_barra_fixa_abre_e_o_clique_nunca_cai_na_barra(com_barras, altura, presa, demora):
+    w, _, usar = com_barras
+    w.rolou, w.presa = w.alto("Campo 4") - altura, presa  # presa: a página não tem mais para onde rolar
+    w.demora = demora  # ocupado, o navegador ainda mostra a página parada
+    saida, erro = usar("preencher", janela="j1", campos=[{"campo": "Campo 4", "valor": "Estoque"}])
+    assert not erro and not w.toques and not w.andando
+    if not presa:
+        assert saida["campos"][0]["conferido"] and w.campos["Campo 4"] == "Estoque", saida
+
+
+class ComData(Windows):
+    """O campo de data e hora que o próprio navegador desenha: um pedaço para cada número, e o cursor passa sozinho para
+    o seguinte. As teclas esperam numa fila, e pôr o cursor noutro lugar passa na frente delas."""
+
+    CABE = {"Month": 12, "Day": 31, "Year": 275760, "Hours": 12, "Minutes": 59, "AM/PM": 0}
+
+    def __init__(self):
+        super().__init__()
+        self.tem = {"Month": "01", "Day": "31", "Year": "2026", "Hours": "11", "Minutes": "30", "AM/PM": "AM"}
+        self.cursor, self.junto, self.fila, self.calendario = "", "", [], False
+        self.escondida, self.vale = False, 1  # a data metade para fora: ao entrar nela, a página rola
+
+    def arvore(self, janela, prazo_ms=0):
+        self.leituras.append(janela)
+        self.andar()
+        papel = lambda nome: "textfield" if nome == "AM/PM" else "incrementor"  # noqa: E731
+        ref = f"@s{len(self.leituras)}:"
+        dentro = [
+            campo(nome, 400 + 40 * i, 100, ref + nome, valor or "--", 30, papel=papel(nome))
+            for i, (nome, valor) in enumerate(self.tem.items())
+        ]
+        dentro.append(no("menubutton", "Calendar", 660, 100, 20, ref_id="@s:c"))
+        entrega = no("group", "Entrega", 400, 100, 300, ref_id="@s:Entrega", children=dentro)
+        raiz = {"value": "RootWebArea"}
+        return arvore(no("document", "Sistema", 0, 60, 800, 540, children=[entrega], native_id=raiz), titulo="Sistema")
+
+    def focar_ja(self, ref):
+        leitura, _, nome = ref.removeprefix("@s").partition(":")
+        if int(leitura) < self.vale:
+            return False
+        self.cursor, self.junto = nome, ""
+        if self.escondida:
+            self.escondida, self.vale = False, len(self.leituras) + 1
+        return True
+
+    def focar(self, ref):
+        if not self.focar_ja(ref):
+            self.feito.append(("focar", ref))  # pelo caminho lento
+
+    def na_fila(self, tecla):
+        self.fila.append(tecla)
+        self.depois_de(0.1 * len(self.fila), lambda: self.tecla(self.fila.pop(0)))
+
+    def digitar(self, dito, pid):
+        for letra in dito:
+            self.na_fila(letra)
+
+    def teclas(self, teclas, *_, **__):
+        self.na_fila(teclas)
+
+    def tecla(self, tecla):
+        self.calendario |= tecla == " "
+        nome, cabe = self.cursor, self.CABE[self.cursor]
+        if tecla == "delete":
+            self.tem[nome] = ""
+        elif nome == "AM/PM":
+            self.tem[nome] = {"a": "AM", "p": "PM"}.get(tecla, self.tem[nome])
+        elif tecla.isdecimal() and not self.calendario:
+            self.junto += tecla
+            self.tem[nome] = self.junto.zfill(4 if nome == "Year" else 2)
+            if int(self.junto) * 10 > cabe or len(self.junto) == len(str(cabe)):
+                seguintes = [*self.tem, nome]
+                self.cursor, self.junto = seguintes[seguintes.index(nome) + 1], ""
+
+    def chegou(self, ref, dito):
+        limite = time.monotonic() + 1
+        while self.tem[ref.partition(":")[2]].lower() != dito and time.monotonic() < limite:
+            time.sleep(0.01)
+            self.andar()
+
+
+@pytest.mark.parametrize(
+    ("valor", "fica"),
+    [
+        ("24/12/2026 14:30", ["12", "24", "2026", "02", "30", "PM"]),
+        ("05/01/2027 às 0h", ["01", "05", "2027", "12", "00", "AM"]),
+        ("31/01/2026 11:30", ["01", "31", "2026", "11", "30", "AM"]),  # já estava assim
+        ("", [""] * 6),
+    ],
+)
+@pytest.mark.parametrize("escondida", [False, True])
+def test_na_data_do_navegador_cada_numero_cai_no_pedaco_dele(mesa_nova, monkeypatch, valor, fica, escondida):
+    w, f, usar, _ = mesa_nova(quem=ComData, escondida=escondida)
+    monkeypatch.setattr(modulo, "digitar", w.digitar)
+    saida, erro = usar("ler_tela", janela="j1")
+    [entrega] = saida["conteudo_da_tela"]["campos"]
+    assert entrega == {
+        "id": "c1", "nome": "Entrega", "tipo": "texto", "valor": "31/01/2026 11:30", "formato": "dd/mm/aaaa hh:mm",
+    }  # fmt: skip
+    saida, erro = usar("preencher", janela="j1", campos=[{"campo": "Entrega", "valor": valor}])
+    assert not erro and saida["campos"][0]["conferido"], saida
+    assert list(w.tem.values()) == fica and not w.fila and not feitos(w, "focar")
+
+
+def test_numero_da_data_que_se_perdeu_e_digitado_de_novo(mesa_nova, monkeypatch):
+    w, f, usar, _ = mesa_nova(quem=ComData)
+    ditos = []
+    monkeypatch.setattr(
+        modulo, "digitar", lambda dito, pid: ditos.append(dito) or len(ditos) != 2 and w.digitar(dito, pid)
+    )
+    saida, erro = usar("preencher", janela="j1", campos=[{"campo": "Entrega", "valor": "24/12/2026 11:45"}])
+    assert not erro and saida["campos"][0]["conferido"], saida
+    assert ditos == ["45", "24", "12", "24"] and list(w.tem.values()) == ["12", "24", "2026", "11", "45", "AM"]
+
+
+def test_data_errada_no_campo_do_navegador_nao_escreve_nada(mesa_nova, monkeypatch):
+    w, f, usar, _ = mesa_nova(quem=ComData)
+    monkeypatch.setattr(modulo, "digitar", w.digitar)
+    antes = dict(w.tem)
+    for valor in ("31/02/2026 10:00", "24/12/2026", "logo"):
+        saida, erro = usar("preencher", janela="j1", campos=[{"campo": "Entrega", "valor": valor}])
+        assert erro and "não escrevi nada" in saida["erro"]
+    assert w.tem == antes and not w.cursor
+
+
+@pytest.mark.parametrize(("era", "digitados"), [("1.5", ["1012,5", "1012.5"]), ("10125", ["1012,5"])])
+def test_navegador_em_ingles_joga_a_virgula_fora(mesa_nova, monkeypatch, era, digitados):
+    """E 12,5 virava 125. O ponto de milhar também não entra: o campo o mostra, e o site não recebe nada."""
+
+    class EmIngles(Windows):
+        def arvore(self, janela, prazo_ms=0):
+            dados = super().arvore(janela)
+            dados["tree"]["children"][0]["children"][-2]["role"] = "incrementor"
+            return dados
+
+    w, f, usar, _ = mesa_nova(quem=EmIngles, campos={"Desconto": era})
+    ditos = []
+    monkeypatch.setattr(modulo, "digitar", lambda dito, pid: ditos.append(dito))
+    w.arvore, ler = (
+        lambda *a, **k: (w.campos.update(Desconto=[era, *ditos][-1].replace(",", "")), ler(*a, **k))[1],
+        w.arvore,
+    )
+    saida, erro = usar("preencher", janela="j1", campos=[{"campo": "Desconto", "valor": "1.012,5"}])
+    assert ditos == digitados and saida["campos"][0]["conferido"] == (
+        len(digitados) == 2
+    )  # na dúvida, conta que não deu
+
+
 def test_preenche_pelo_nome_sem_ter_lido(mesa_nova, monkeypatch):
     w, f, usar, _ = mesa_nova()
     monkeypatch.setattr(direto, "focar", lambda *a: False)
@@ -618,6 +918,16 @@ def test_tecla_direta_ou_pelo_agent_desktop(monkeypatch):
     assert diretas == ["home"] and not pedidas
     mao.teclas("alt+f1", "w-2")
     assert [p[1] for p in pedidas] == ["focus-window", "press"]
+
+
+def test_clique_do_mouse_direto_ou_pelo_agent_desktop(monkeypatch):
+    mao, pedidos, diretos = Mao("nada"), [], []
+    mao.chamar = lambda *a, **k: pedidos.append(a) or {}
+    monkeypatch.setattr("piko.mao.clicar", lambda *a: a[0] < 500 and not diretos.append(a))
+    mao.clicar_no_ponto(100.4, 50.6, "right", 2)
+    assert diretos == [(100, 51, "right", 2)] and not pedidos
+    mao.clicar_no_ponto(900, 50)  # o cursor não foi até lá
+    assert pedidos == [("--headed", "mouse-click", "--xy=900,50", "--button", "left", "--count", "1")]
 
 
 # --- quem pergunta à parte, com prazo ---

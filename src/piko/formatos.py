@@ -79,6 +79,38 @@ def data(valor, hoje: dt.date | None = None) -> dt.date:
     raise ValorInvalido(f"“{valor}” não é uma data válida")
 
 
+def hora(valor) -> str:
+    """Entende 14:30, 14h30, 14h e 8:05."""
+    m = re.fullmatch(r"(\d{1,2})(?::(\d{2})(?::\d{2})?|\s*h\s*(\d{2})?)", str(valor).strip().lower())
+    horas, minutos = (int(m[1]), int(m[2] or m[3] or 0)) if m else (99, 0)
+    if horas > 23 or minutos > 59:
+        raise ValorInvalido(f"“{valor}” não é uma hora válida")
+    return f"{horas:02d}:{minutos:02d}"
+
+
+# Os campos de data e de hora do próprio navegador, e como a pessoa vê o que está neles.
+NO_CALENDARIO = {"dia": "dd/mm/aaaa", "mes": "mm/aaaa", "hora": "hh:mm", "dia e hora": "dd/mm/aaaa hh:mm"}
+
+
+def do_calendario(valor, guarda: str, hoje: dt.date | None = None) -> str:
+    """O valor como a pessoa o vê num desses campos, ou ValorInvalido. `guarda`: um dos NO_CALENDARIO."""
+    texto = str(valor).strip()
+    if not texto:
+        return ""
+    if guarda == "hora":
+        return hora(texto)
+    if guarda == "mes":
+        if m := re.fullmatch(r"(\d{4})-(\d{2})", texto):
+            texto = f"{m[2]}/{m[1]}"
+        return f"{data(f'01/{texto}' if re.fullmatch(r'[0-9]{1,2}/[0-9]{4}', texto) else texto, hoje):%m/%Y}"
+    if guarda == "dia e hora":
+        m = re.fullmatch(r"(.+?)(?:T|,?\s+(?:[àa]s\s+)?)(\d{1,2}\s*[:hH].*)", texto)
+        if not m:
+            raise ValorInvalido(f"“{valor}” precisa ter o dia e a hora, como 24/12/2026 14:30")
+        return f"{preparar(m[1], 'data', hoje=hoje)} {hora(m[2])}"
+    return preparar(texto, "data", hoje=hoje)
+
+
 def _dv(valores: list[int], pesos: list[int]) -> int:
     resto = sum(v * p for v, p in zip(valores, pesos, strict=True)) % 11
     return 0 if resto < 2 else 11 - resto
