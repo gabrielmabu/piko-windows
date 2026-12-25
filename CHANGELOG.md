@@ -17,7 +17,7 @@ O Piko para celular tem as novidades dele em [outro repositório](https://github
   voltar e segue. Antes, dava erro, ou parecia que a janela tinha fechado.
 - **Com o computador ocupado, nome nenhum sai cortado num site.** O Piko punha o cursor no campo seguinte antes de o
   navegador terminar de escrever: "Mercado São João" virava "Mer", e o resto caía no outro campo. Agora ele espera o
-  texto aparecer inteiro, o que leva centésimos de segundo.
+  texto aparecer inteiro, o que leva centésimos de segundo. E, antes de avisar que um campo não deu certo, olha de novo.
 - **Formulário de site mais comprido que a tela** agora vai em um terço do tempo: nove campos caíram de 9 segundos para
   3. O Piko leva a página até cada campo. E o clique numa lista não cai mais na barra que fica parada no topo ou no
   rodapé do site, por cima dela: antes podia apertar o "Cancelar".

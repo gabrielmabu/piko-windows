@@ -27,7 +27,7 @@ from ..cerebro import Item, SemIA, conferir_valor, ligar_colunas
 from ..diario import Diario
 from ..documento import DocumentoIlegivel
 from ..excel_vivo import GRAFICOS, MAX_COPIA, Excel, ExcelIndisponivel, como_texto, o_que_ele_disse
-from ..executor import NaoDeu, abrir, conferir, ler_janela, preencher, pronta
+from ..executor import NaoDeu, Resultado, abrir, conferir, ler_janela, preencher, pronta
 from ..formatos import NO_CALENDARIO, ValorInvalido, do_calendario, iguais
 from ..letras import Letras, em, ler_imagem
 from ..mao import ErroMao, Mao
@@ -1016,8 +1016,7 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
             # Site só percebe a mudança quando alguém digita. Escrever direto mostraria o texto sem valer.
             erros = self._na_mao(tela, [i for i in itens if not iguais(i.valor, i.campo.valor, i.tipo)])
             itens = [replace(i, valor=self.escolhidas.get(i.campo.id, i.valor)) for i in itens]
-            depois = self._ler(tela.janela)
-            resultados = conferir(tela, depois, itens, erros)
+            depois, resultados = self._como_ficou(tela, itens, erros)
             faltam = [i for i, r in zip(itens, resultados, strict=True) if not r.ok and i.campo.id not in erros]
             if tela.pagina:
                 ficou = {i.campo.id: r.lido for i, r in zip(itens, resultados, strict=True)}
@@ -1026,8 +1025,7 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
                 # O programa pode ter desfeito o primeiro campo ao fechar outra coisa. Uma pessoa escreveria de novo.
                 de_novo = [(i, self._mesmo_campo(depois, i.campo)) for i in faltam]
                 self._na_mao(depois, [replace(i, campo=c) for i, c in de_novo if c])
-                depois = self._ler(tela.janela)
-                resultados = conferir(tela, depois, itens, erros)
+                depois, resultados = self._como_ficou(tela, itens, erros)
         else:
             depois, resultados = preencher(self.mao, tela, itens, perfil, lambda: self._reler(tela, itens))
         self.telas[janela] = depois
@@ -1052,6 +1050,20 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
             **({"o_programa_preencheu": sozinhos} if sozinhos else {}),
             **({"troquei": trocas} if trocas else {}),
         }
+
+    def _como_ficou(self, tela: Tela, itens: list[Item], erros: dict[str, str]) -> tuple[Tela, list[Resultado]]:
+        """Ocupado, o navegador demora a contar o que mudou: enquanto um campo diz o mesmo de antes, lê de novo."""
+        limite = time.monotonic() + 1
+        while True:
+            depois = self._ler(tela.janela)
+            resultados = conferir(tela, depois, itens, erros)
+            atrasado = tela.pagina and any(
+                not r.ok and i.campo.id not in erros and r.lido == i.campo.valor
+                for i, r in zip(itens, resultados, strict=True)
+            )
+            if not atrasado or time.monotonic() > limite or self.parou():
+                return depois, resultados
+            time.sleep(0.15)
 
     def _reler(self, tela: Tela, itens: list[Item]) -> Tela:
         """Depois de escrever. Ler a “Salvar como” leva dois segundos: se nela só mudou o campo escrito, basta ele dizer
@@ -1268,11 +1280,11 @@ class Ferramentas(Mesa, Pastas, Ensino, Varios):
             if not opcao.caixa:
                 break
             x, y = opcao.caixa.x + min(opcao.caixa.largura / 2, 60), opcao.caixa.meio
-            ali, tela = opcao_no_ponto(x, y), self.telas[self._apelido(j["id"])]
+            tela = self.telas[self._apelido(j["id"])]
             livre = not tela.pagina or self._a_vista(tela, opcao)
-            if normalizar(ali) == normalizar(opcao.rotulo) or (
-                not ali and livre and not self._tapado(j, tela, x, y, opcao.caixa, opcao.rotulo)
-            ):
+            tapado = self._tapado(j, tela, x, y, opcao.caixa, opcao.rotulo)  # antes, para a página já ter respondido
+            ali = opcao_no_ponto(x, y)
+            if normalizar(ali) == normalizar(opcao.rotulo) or not ali and livre and not tapado:
                 self._clique(j, x, y)
                 return
             if not livre:
@@ -2207,10 +2219,13 @@ def _caber(itens: list[str], limite: int) -> list[str]:
 
 def _outra_vez(item: Item, ficou: str) -> Item | None:
     """O que escrever de novo no campo do site, se for o caso. Outro texto foi o site que pôs, e fica. Já o nosso pela
-    metade é letra que se perdeu, e numa data só se escreve de novo o número que não ficou certo."""
-    if item.campo.de_numero and ficou == item.valor.replace(",", "") != item.campo.valor:
+    metade é letra que se perdeu, numa data só se escreve de novo o número que não ficou certo, e a lista que mostra a
+    opção de antes não recebeu o clique. A que está vazia pode ser das que aceitam várias, e outro clique tiraria."""
+    campo = item.campo
+    if campo.de_numero and ficou == item.valor.replace(",", "") != campo.valor:
         return replace(item, valor=item.valor.replace(",", "."))  # navegador em inglês: 12,5 virou 125
-    return item if item.campo.pedacos or ficou and item.valor.startswith(ficou) else None
+    na_mesma = campo.tipo == "lista" and ficou and ficou == campo.valor
+    return item if campo.pedacos or na_mesma or ficou and item.valor.startswith(ficou) else None
 
 
 def _no_meio(area: Caixa, y: float) -> bool:

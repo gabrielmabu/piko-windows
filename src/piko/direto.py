@@ -426,6 +426,13 @@ if NO_WINDOWS:
             controle = achado
         return None
 
+    def _por_cima_no_ponto(h: int, x: float, y: float) -> _Parte | None:
+        """O que está mesmo por cima nesse ponto. O Chrome, ocupado, responde com um palpite, que não conhece as barras
+        paradas por cima do que rola, e só então pergunta à página. A resposta dela vem da vez seguinte."""
+        _no_ponto(h, x, y)
+        time.sleep(0.005)
+        return _no_ponto(h, x, y)
+
     def _de_baixo_para_cima(parte: _Parte | None, quantos: int = 5):
         for _ in range(quantos):
             if parte is None:
@@ -474,7 +481,7 @@ if NO_WINDOWS:
                 if (dele := normalizar(limpar_rotulo(parte.nome))) and dele not in normalizar(nome):
                     return False
                 parte.focar()
-                limite = time.monotonic() + 0.4
+                limite = time.monotonic() + 1  # ocupado, o navegador demora, e o outro caminho demora muito mais
                 while not parte.estado & COM_FOCO:
                     if time.monotonic() > limite:
                         return False
@@ -491,7 +498,7 @@ if NO_WINDOWS:
 
         def fazer() -> bool:
             with _pixels_reais():
-                partes = _de_baixo_para_cima(_no_ponto(_numero(janela), x, y))
+                partes = _de_baixo_para_cima(_por_cima_no_ponto(_numero(janela), x, y))
                 return any(all(abs(a - b) <= 3 for a, b in zip(p.lugar(), caixa, strict=True)) for p in partes)
 
         try:
@@ -532,7 +539,7 @@ if NO_WINDOWS:
         def fazer() -> list[str]:
             nomes = []
             with _pixels_reais():
-                for parte in _de_baixo_para_cima(_no_ponto(_numero(janela), x, y)):
+                for parte in _de_baixo_para_cima(_por_cima_no_ponto(_numero(janela), x, y)):
                     nomes.append(parte.nome)
                     if parte.papel in DE_CLICAR:
                         return nomes

@@ -209,11 +209,15 @@ def sala(tmp_path, monkeypatch):
 
 
 def baixa(p):
+    """No ritmo de uma pessoa: sem as esperas, um engasgo do computador dos testes perdia um passo."""
     p.clica("Novo")
+    p.espera()
     p.clica("Número")
     p.digita("Número", "4512")
+    p.espera()
     p.clica("Vendedor")
     p.digita("Vendedor", "Ana")
+    p.espera()
     p.aperta("f10")
 
 

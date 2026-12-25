@@ -457,7 +457,7 @@ if NO_WINDOWS:
                 return bool(sim.value or onde and (onde[0] == h or _u.IsChild(h, onde[0])))
 
             _receber_o_cursor(parte)
-            return _ate(chegou, 0.3)
+            return _ate(chegou, 0.3 if h else 1)  # ocupado, o navegador demora
 
         return _na_mesma(ref, quem, por)
 

@@ -39,14 +39,16 @@ comFiltro(em("periodo"), em("caixa-periodo"), ["Mês passado", "Este mês", "Est
   (v) => mudou("Período", v));
 comBotao(em("formato"), "Formato", ["Excel", "PDF", "Texto"], (v) => mudou("Formato", v));
 let posto = 0; // o teste pede: rola até a lista ficar embaixo da barra do topo ou do rodapé
-setInterval(async () => {
+(async function olhar() {
   const { vez, lista, barra } = await (await fetch("/onde")).json();
-  if (vez === posto) return;
-  const c = document.querySelector(lista).getBoundingClientRect(), lugar = barra < 0 ? innerHeight + barra : barra;
-  scrollBy({ top: (c.top + c.bottom) / 2 - lugar, behavior: "instant" });
-  posto = vez;
-  mudou("posto", vez);
-}, 100);
+  if (vez !== posto) {
+    const c = document.querySelector(lista).getBoundingClientRect(), lugar = barra < 0 ? innerHeight + barra : barra;
+    scrollBy({ top: (c.top + c.bottom) / 2 - lugar, behavior: "instant" });
+    posto = vez;
+    mudou("posto", vez);
+  }
+  setTimeout(olhar, 100); // só depois da resposta: com o computador ocupado, as perguntas atrasavam o que foi escolhido
+})();
 </script>
 </body>
 </html>

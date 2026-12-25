@@ -691,12 +691,22 @@ class ComBarras(Comprida):
 @pytest.fixture
 def com_barras(mesa_nova, monkeypatch):
     w, f, usar, _ = mesa_nova(quem=ComBarras)
-    monkeypatch.setattr(direto, "esta_la", lambda janela, x, y, caixa: w.no_ponto(x, y)[2] == caixa)
+    respondeu = []  # o ponto que a página já olhou
+
+    def esta_la(janela, x, y, caixa):
+        respondeu[:] = [(x, y)]
+        return w.no_ponto(x, y)[2] == caixa
+
+    def opcao_no_ponto(x, y):
+        """Antes de a página olhar, o navegador dá um palpite: não sabe que a barra fixa está por cima da lista."""
+        w.andar()
+        nas = [n for n, p, c in w.coisas() if p == "option" and c[0] <= x < c[0] + c[2] and c[1] <= y < c[1] + c[3]]
+        return "" if (x, y) in respondeu and w.no_ponto(x, y)[1] != "option" else "".join(nas)
+
+    monkeypatch.setattr(direto, "esta_la", esta_la)
     monkeypatch.setattr(direto, "nomes_no_ponto", lambda janela, x, y: [n for n in w.no_ponto(x, y)[:1] if n])
     monkeypatch.setattr(direto, "focar", lambda janela, x, y, nome, caixa: False)
-    monkeypatch.setattr(
-        modulo, "opcao_no_ponto", lambda x, y: w.no_ponto(x, y)[0] if w.no_ponto(x, y)[1] == "option" else ""
-    )
+    monkeypatch.setattr(modulo, "opcao_no_ponto", opcao_no_ponto)
     monkeypatch.setattr(modulo, "digitar", lambda dito, pid: None)
     return w, f, usar
 
@@ -711,6 +721,40 @@ def test_a_lista_perto_da_barra_fixa_abre_e_o_clique_nunca_cai_na_barra(com_barr
     assert not erro and not w.toques and not w.andando
     if not presa:
         assert saida["campos"][0]["conferido"] and w.campos["Campo 4"] == "Estoque", saida
+
+
+def test_o_clique_que_a_lista_nao_recebeu_vai_de_novo(com_barras):
+    w, _, usar = com_barras
+    w.surda, original = 9, w.clicar_no_ponto
+
+    def clicar_no_ponto(x, y, *_):
+        if w.no_ponto(x, y)[1] == "option" and w.surda:
+            w.surda, w.aberta = w.surda - 1, ""  # a lista fecha, e o site fica com o que já estava escolhido
+        else:
+            original(x, y)
+
+    w.clicar_no_ponto = clicar_no_ponto
+    saida, _ = usar("preencher", janela="j1", campos=[{"campo": "Campo 2", "valor": "Compras"}])
+    assert not saida["campos"][0]["conferido"] and w.surda == 8  # pode ser das que aceitam várias opções
+    w.surda, w.campos["Campo 2"] = 1, "Compras"
+    saida, erro = usar("preencher", janela="j1", campos=[{"campo": "Campo 2", "valor": "Estoque"}])
+    assert not erro and saida["campos"][0]["conferido"] and w.campos["Campo 2"] == "Estoque" and not w.surda, saida
+    w.surda = 9  # se não vai mesmo, avisa
+    saida, _ = usar("preencher", janela="j1", campos=[{"campo": "Campo 2", "valor": "Financeiro"}])
+    assert not saida["campos"][0]["conferido"] and saida["campos"][0]["ficou"] == "Estoque" and w.surda == 7
+
+
+@pytest.mark.parametrize("demora", [0, 0.9])
+def test_espera_o_navegador_contar_o_que_mudou(mesa_nova, monkeypatch, demora):
+    """Aconteceu no Firefox, com o computador ocupado: o site já tinha o valor, e o Piko dizia que não."""
+    w, _, usar, _ = mesa_nova(campos={"Cliente": "Ana", "Cidade": "Santos"})
+    ditos = []
+    monkeypatch.setattr(direto, "focar", lambda *_: True)
+    monkeypatch.setattr(direto, "chegou", lambda *_: True)
+    por = lambda dito: lambda: w.campos.update(Cliente=dito)  # noqa: E731
+    monkeypatch.setattr(modulo, "digitar", lambda dito, pid: ditos.append(dito) or w.depois_de(demora, por(dito)))
+    saida, erro = usar("preencher", janela="j1", campos=[{"campo": "Cliente", "valor": "Bruno"}])
+    assert not erro and saida["campos"][0]["conferido"] and ditos == ["Bruno"], saida
 
 
 class ComData(Windows):
